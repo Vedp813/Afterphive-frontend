@@ -391,25 +391,25 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                         ),
                       ),
                     ],
-                    const SizedBox(height: 18),
-                    const Text(
-                      'About',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
+                    if (p.bio.trim().isNotEmpty) ...[
+                      const SizedBox(height: 18),
+                      const Text(
+                        'Bio',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      p.bio.isNotEmpty
-                          ? p.bio
-                          : 'Looking for buddies for evening sports, walks & spontaneous hobby sessions!',
-                      style: const TextStyle(
-                        fontSize: 15,
-                        height: 1.45,
-                        color: AppColors.textPrimary,
+                      const SizedBox(height: 6),
+                      Text(
+                        p.bio.trim(),
+                        style: const TextStyle(
+                          fontSize: 15,
+                          height: 1.45,
+                          color: AppColors.textPrimary,
+                        ),
                       ),
-                    ),
+                    ],
                     const SizedBox(height: 18),
                     const Text(
                       'Hobbies & Sports',
@@ -926,12 +926,13 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                 const SizedBox(width: 2),
                 IconButton(
                   visualDensity: VisualDensity.compact,
-                  tooltip: 'Edit My Hobbies',
+                  tooltip: 'Edit My Interests',
                   onPressed: () {
                     Navigator.of(context).push(
                       MaterialPageRoute(
-                        builder: (_) =>
-                            const OnboardingScreen(isEditing: true),
+                        builder: (_) => const OnboardingScreen(
+                          mode: OnboardingEditSection.interestsOnly,
+                        ),
                       ),
                     );
                   },

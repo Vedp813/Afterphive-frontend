@@ -303,85 +303,28 @@ class _HobbySwipeCardState extends State<HobbySwipeCard>
                             const SizedBox(height: 14),
                           ],
 
-                          // Hinge-Style Prompt Card
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
-                            decoration: BoxDecoration(
-                              color: AppColors.surfaceWarm,
-                              borderRadius: BorderRadius.circular(18),
-                              border: Border.all(color: AppColors.hairline),
+                          // Clean Bio Section (only shown when user actually wrote a bio — never styled as a chat bubble)
+                          if (p.bio.trim().isNotEmpty) ...[
+                            const Text(
+                              'Bio',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.textPrimary,
+                              ),
                             ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  "After 5 PM, you'll find me...",
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: AppColors.textSecondary,
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  p.bio.isNotEmpty
-                                      ? p.bio
-                                      : 'Always down for evening games, walks & spontaneous hobby sessions after work!',
-                                  style: const TextStyle(
-                                    fontSize: 15.5,
-                                    height: 1.42,
-                                    fontWeight: FontWeight.w600,
-                                    color: AppColors.textPrimary,
-                                    letterSpacing: -0.2,
-                                  ),
-                                ),
-                                const SizedBox(height: 10),
-                                Align(
-                                  alignment: Alignment.centerRight,
-                                  child: GestureDetector(
-                                    onTap: widget.onSparkTap,
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 11,
-                                        vertical: 6,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: AppColors.surface,
-                                        borderRadius:
-                                            BorderRadius.circular(100),
-                                        border: Border.all(
-                                          color: AppColors.hairline,
-                                        ),
-                                        boxShadow: AppColors.subtleShadow,
-                                      ),
-                                      child: const Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(
-                                            Icons.chat_bubble_outline_rounded,
-                                            size: 13.5,
-                                            color: AppColors.brand,
-                                          ),
-                                          SizedBox(width: 5),
-                                          Text(
-                                            'Reply',
-                                            style: TextStyle(
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w700,
-                                              color: AppColors.textPrimary,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
+                            const SizedBox(height: 6),
+                            Text(
+                              p.bio.trim(),
+                              style: const TextStyle(
+                                fontSize: 14.8,
+                                height: 1.45,
+                                fontWeight: FontWeight.w400,
+                                color: AppColors.textPrimary,
+                              ),
                             ),
-                          ),
-
-                          const SizedBox(height: 18),
+                            const SizedBox(height: 18),
+                          ],
 
                           Row(
                             children: [

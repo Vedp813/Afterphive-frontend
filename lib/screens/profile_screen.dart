@@ -12,6 +12,26 @@ import 'onboarding_screen.dart';
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
 
+  void _openEditProfile(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => const OnboardingScreen(
+          mode: OnboardingEditSection.profileOnly,
+        ),
+      ),
+    );
+  }
+
+  void _openEditInterests(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => const OnboardingScreen(
+          mode: OnboardingEditSection.interestsOnly,
+        ),
+      ),
+    );
+  }
+
   Future<void> _changeMatchLocation(
     BuildContext context,
     AppProvider provider,
@@ -106,13 +126,54 @@ class ProfileScreen extends StatelessWidget {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(20, 10, 20, 32),
         children: [
-          const Text(
-            'Profile',
-            style: TextStyle(
-              fontSize: 26,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.7,
-            ),
+          // Top Header Row: "Profile" + Inline "Edit" button for Profile info
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Profile',
+                  style: TextStyle(
+                    fontSize: 26,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.7,
+                  ),
+                ),
+              ),
+              InkWell(
+                borderRadius: BorderRadius.circular(100),
+                onTap: () => _openEditProfile(context),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 13,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: BorderRadius.circular(100),
+                    border: Border.all(color: AppColors.hairline),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.edit_outlined,
+                        size: 15,
+                        color: AppColors.textPrimary,
+                      ),
+                      SizedBox(width: 5),
+                      Text(
+                        'Edit',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 14),
 
@@ -178,7 +239,7 @@ class ProfileScreen extends StatelessWidget {
             const SizedBox(height: 14),
           ],
 
-          // Clean Profile Summary Card
+          // 1. Clean Profile Identity & Bio Card
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
@@ -290,33 +351,132 @@ class ProfileScreen extends StatelessWidget {
                   ],
                 ),
 
-                const SizedBox(height: 16),
-                Text(
-                  me.bio.isNotEmpty
-                      ? me.bio
-                      : 'Tap Edit to share what sports, walks, or hobbies you enjoy after 5 PM.',
-                  style: const TextStyle(
-                    fontSize: 14.5,
-                    height: 1.42,
-                    color: AppColors.textPrimary,
+                if (me.bio.trim().isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Bio',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textSecondary,
+                    ),
                   ),
-                ),
-
-                const SizedBox(height: 16),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: me.hobbies
-                      .map((h) => HobbyPill(label: h, isShared: true))
-                      .toList(),
-                ),
+                  const SizedBox(height: 4),
+                  Text(
+                    me.bio.trim(),
+                    style: const TextStyle(
+                      fontSize: 14.5,
+                      height: 1.42,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
 
           const SizedBox(height: 14),
 
-          // Dedicated 1-Tap Match Location Switcher Card
+          // 2. Dedicated Selected Interests Section with Its Own Edit Button
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: AppColors.hairline),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Text(
+                      'Interests',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.3,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.matchGreenSoft,
+                        borderRadius: BorderRadius.circular(100),
+                      ),
+                      child: Text(
+                        '${me.hobbies.length}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.matchGreen,
+                        ),
+                      ),
+                    ),
+                    const Spacer(),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(100),
+                      onTap: () => _openEditInterests(context),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 11,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.surfaceSubtle,
+                          borderRadius: BorderRadius.circular(100),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.edit_outlined,
+                              size: 13.5,
+                              color: AppColors.textPrimary,
+                            ),
+                            SizedBox(width: 4),
+                            Text(
+                              'Edit',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (me.hobbies.isEmpty)
+                  const Text(
+                    'No interests selected yet — tap Edit to add your sports & hobbies.',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      color: AppColors.textSecondary,
+                    ),
+                  )
+                else
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: me.hobbies
+                        .map((h) => HobbyPill(label: h, isShared: true))
+                        .toList(),
+                  ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 14),
+
+          // 3. Dedicated 1-Tap Match Location Switcher Card
           InkWell(
             borderRadius: BorderRadius.circular(18),
             onTap: () => _changeMatchLocation(context, provider, me.city),
@@ -395,7 +555,7 @@ class ProfileScreen extends StatelessWidget {
 
           const SizedBox(height: 14),
 
-          // Clean 3-Column Metrics Card
+          // 4. Clean 3-Column Metrics Card
           Container(
             padding: const EdgeInsets.symmetric(vertical: 16),
             decoration: BoxDecoration(
@@ -422,7 +582,7 @@ class ProfileScreen extends StatelessWidget {
 
           const SizedBox(height: 18),
 
-          // Settings Group
+          // 5. Clean Settings Card (Zero duplicate edit buttons!)
           Container(
             decoration: BoxDecoration(
               color: AppColors.surface,
@@ -431,46 +591,6 @@ class ProfileScreen extends StatelessWidget {
             ),
             child: Column(
               children: [
-                ListTile(
-                  leading: const Icon(
-                    Icons.add_a_photo_outlined,
-                    color: AppColors.textPrimary,
-                  ),
-                  title: Text(
-                    'Profile Photos (${me.photos.length}/2)',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 15,
-                    ),
-                  ),
-                  subtitle: const Text(
-                    'Optional activity or portrait photos',
-                    style: TextStyle(fontSize: 12.5),
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => _openQuickPhotoSheet(context, provider),
-                ),
-                const Divider(height: 1, indent: 52),
-                ListTile(
-                  leading: const Icon(
-                    Icons.tune_rounded,
-                    color: AppColors.textPrimary,
-                  ),
-                  title: const Text(
-                    'Edit Profile & Interests',
-                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) =>
-                            const OnboardingScreen(isEditing: true),
-                      ),
-                    );
-                  },
-                ),
-                const Divider(height: 1, indent: 52),
                 ListTile(
                   leading: const Icon(
                     Icons.verified_outlined,

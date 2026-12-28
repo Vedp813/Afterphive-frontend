@@ -10,10 +10,19 @@ import '../provider/app_provider.dart';
 import '../service/api_service.dart';
 import '../theme/app_theme.dart';
 
-class OnboardingScreen extends StatefulWidget {
-  final bool isEditing;
+enum OnboardingEditSection {
+  fullOnboarding,
+  interestsOnly,
+  profileOnly,
+}
 
-  const OnboardingScreen({super.key, this.isEditing = false});
+class OnboardingScreen extends StatefulWidget {
+  final OnboardingEditSection mode;
+
+  const OnboardingScreen({
+    super.key,
+    this.mode = OnboardingEditSection.fullOnboarding,
+  });
 
   @override
   State<OnboardingScreen> createState() => _OnboardingScreenState();
@@ -31,9 +40,18 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   String _avatarColor = '#FF6B4A';
   List<String> _photos = [];
 
+  bool get _isFullOnboarding =>
+      widget.mode == OnboardingEditSection.fullOnboarding;
+  bool get _isInterestsOnly =>
+      widget.mode == OnboardingEditSection.interestsOnly;
+  bool get _isProfileOnly => widget.mode == OnboardingEditSection.profileOnly;
+
   @override
   void initState() {
     super.initState();
+    if (_isProfileOnly) {
+      _step = 1;
+    }
     final user = context.read<AppProvider>().currentUser;
     _nameCtrl = TextEditingController(text: user?.name ?? '');
     _cityCtrl = TextEditingController(
@@ -74,7 +92,57 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     });
   }
 
-  Future<void> _finish() async {
+  Future<void> _saveInterestsOnly() async {
+    if (_selectedHobbies.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Select at least one activity to save.'),
+        ),
+      );
+      return;
+    }
+    final provider = context.read<AppProvider>();
+    try {
+      await provider.updateMyProfile({
+        'hobbies': _selectedHobbies.toList(),
+        'onboarding_completed': true,
+      });
+      if (mounted) Navigator.of(context).pop();
+    } on ApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.message)),
+        );
+      }
+    }
+  }
+
+  Future<void> _saveProfileOnly() async {
+    final provider = context.read<AppProvider>();
+    try {
+      await provider.updateMyProfile({
+        'name': _nameCtrl.text.trim().isEmpty
+            ? 'Member'
+            : _nameCtrl.text.trim(),
+        'bio': _bioCtrl.text.trim(),
+        'photos': _photos,
+        'skill_level': _skillLevel,
+        'availability': _selectedAvailability.isEmpty
+            ? ['Weekday Evenings (5–9 PM)']
+            : _selectedAvailability.toList(),
+        'avatar_color': _avatarColor,
+      });
+      if (mounted) Navigator.of(context).pop();
+    } on ApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.message)),
+        );
+      }
+    }
+  }
+
+  Future<void> _finishFullOnboarding() async {
     if (_selectedHobbies.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -102,9 +170,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         'avatar_color': _avatarColor,
         'onboarding_completed': true,
       });
-      if (widget.isEditing && mounted) {
-        Navigator.of(context).pop();
-      }
     } on ApiException catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -126,18 +191,25 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         .where((h) => !allCatalogNames.contains(h.toLowerCase()))
         .toList();
 
+    final String appBarTitle;
+    if (_isInterestsOnly) {
+      appBarTitle = 'Edit Interests';
+    } else if (_isProfileOnly) {
+      appBarTitle = 'Edit Profile';
+    } else {
+      appBarTitle = _step == 0 ? 'Interests' : 'About You';
+    }
+
     return Scaffold(
       backgroundColor: AppColors.surface,
       appBar: AppBar(
         backgroundColor: AppColors.surface,
         title: Text(
-          widget.isEditing
-              ? 'Edit Profile'
-              : (_step == 0 ? 'Interests' : 'About You'),
+          appBarTitle,
           style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
         ),
         actions: [
-          if (_step == 1)
+          if (_isFullOnboarding && _step == 1)
             TextButton(
               onPressed: () => setState(() => _step = 0),
               child: const Text('Back'),
@@ -147,68 +219,89 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            // Slim smooth step bar (Airbnb / Hinge pattern)
-            LinearProgressIndicator(
-              value: _step == 0 ? 0.5 : 1.0,
-              minHeight: 3,
-              backgroundColor: AppColors.surfaceSubtle,
-              valueColor: const AlwaysStoppedAnimation<Color>(AppColors.brand),
-            ),
+            if (_isFullOnboarding)
+              LinearProgressIndicator(
+                value: _step == 0 ? 0.5 : 1.0,
+                minHeight: 3,
+                backgroundColor: AppColors.surfaceSubtle,
+                valueColor:
+                    const AlwaysStoppedAnimation<Color>(AppColors.brand),
+              )
+            else
+              Container(height: 1, color: AppColors.hairline),
 
             Expanded(
-              child: _step == 0
+              child: (_isInterestsOnly || (_isFullOnboarding && _step == 0))
                   ? _buildStepOneHobbies(catalog, customHobbies)
-                  : _buildStepTwoVibe(catalog),
+                  : _buildStepTwoVibe(
+                      catalog,
+                      showCityField: _isFullOnboarding,
+                    ),
             ),
 
-            // Clean Bottom Bar
+            // Clean Bottom Action Bar
             Container(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
               decoration: const BoxDecoration(
                 color: AppColors.surface,
                 border: Border(top: BorderSide(color: AppColors.hairline)),
               ),
-              child: Row(
-                children: [
-                  Text(
-                    '${_selectedHobbies.length} selected',
-                    style: const TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textSecondary,
+              child: _isProfileOnly
+                  ? SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton(
+                        onPressed: provider.busy ? null : _saveProfileOnly,
+                        child: Text(
+                          provider.busy ? 'Saving...' : 'Save Profile',
+                        ),
+                      ),
+                    )
+                  : Row(
+                      children: [
+                        Text(
+                          '${_selectedHobbies.length} selected',
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                        const Spacer(),
+                        ElevatedButton(
+                          onPressed: provider.busy
+                              ? null
+                              : () {
+                                  if (_isInterestsOnly) {
+                                    _saveInterestsOnly();
+                                    return;
+                                  }
+                                  if (_step == 0) {
+                                    if (_selectedHobbies.isEmpty) {
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                        const SnackBar(
+                                          content: Text(
+                                            'Choose at least 1 hobby or sport.',
+                                          ),
+                                        ),
+                                      );
+                                      return;
+                                    }
+                                    setState(() => _step = 1);
+                                  } else {
+                                    _finishFullOnboarding();
+                                  }
+                                },
+                          child: Text(
+                            _isInterestsOnly
+                                ? 'Save Interests'
+                                : (_step == 0
+                                    ? 'Continue'
+                                    : 'Start Exploring'),
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                  const Spacer(),
-                  ElevatedButton(
-                    onPressed: provider.busy
-                        ? null
-                        : () {
-                            if (_step == 0) {
-                              if (_selectedHobbies.isEmpty) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text(
-                                      'Choose at least 1 hobby or sport.',
-                                    ),
-                                  ),
-                                );
-                                return;
-                              }
-                              setState(() => _step = 1);
-                            } else {
-                              _finish();
-                            }
-                          },
-                    child: Text(
-                      _step == 0
-                          ? 'Continue'
-                          : (widget.isEditing
-                              ? 'Save Changes'
-                              : 'Start Exploring'),
-                    ),
-                  ),
-                ],
-              ),
             ),
           ],
         ),
@@ -243,7 +336,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         ),
         const SizedBox(height: 18),
 
-        // Add Custom Hobby
         Row(
           children: [
             Expanded(
@@ -336,11 +428,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     );
   }
 
-  Widget _buildStepTwoVibe(HobbyCatalog catalog) {
+  Widget _buildStepTwoVibe(
+    HobbyCatalog catalog, {
+    required bool showCityField,
+  }) {
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
       children: [
-        // Clean Avatar Theme Picker
         Row(
           children: [
             UserAvatar(
@@ -420,35 +514,37 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           decoration: const InputDecoration(hintText: 'Your name'),
         ),
 
-        const SizedBox(height: 16),
-        const Text(
-          'City & Neighborhood',
-          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-        ),
-        const SizedBox(height: 6),
-        TextField(
-          controller: _cityCtrl,
-          decoration: InputDecoration(
-            hintText: 'e.g. Bengaluru · Indiranagar',
-            suffixIcon: TextButton.icon(
-              onPressed: () async {
-                final picked = await showCityPickerSheet(
-                  context,
-                  currentCity: _cityCtrl.text,
-                );
-                if (picked != null && picked.trim().isNotEmpty && mounted) {
-                  setState(() => _cityCtrl.text = picked.trim());
-                }
-              },
-              icon: const Icon(Icons.public_rounded, size: 16),
-              label: const Text('Browse'),
+        if (showCityField) ...[
+          const SizedBox(height: 16),
+          const Text(
+            'City & Neighborhood',
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 6),
+          TextField(
+            controller: _cityCtrl,
+            decoration: InputDecoration(
+              hintText: 'e.g. Bengaluru · Indiranagar',
+              suffixIcon: TextButton.icon(
+                onPressed: () async {
+                  final picked = await showCityPickerSheet(
+                    context,
+                    currentCity: _cityCtrl.text,
+                  );
+                  if (picked != null && picked.trim().isNotEmpty && mounted) {
+                    setState(() => _cityCtrl.text = picked.trim());
+                  }
+                },
+                icon: const Icon(Icons.public_rounded, size: 16),
+                label: const Text('Browse'),
+              ),
             ),
           ),
-        ),
+        ],
 
         const SizedBox(height: 16),
         const Text(
-          "After 5 PM, you'll find me...",
+          'Bio (Optional)',
           style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 6),
@@ -457,7 +553,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           maxLines: 3,
           decoration: const InputDecoration(
             hintText:
-                'e.g. Playing evening badminton doubles or taking a 6 PM walk with coffee.',
+                'A short bio about the sports, walks, or hobbies you enjoy...',
           ),
         ),
 

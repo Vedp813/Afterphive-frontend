@@ -30,7 +30,19 @@ class _MainShellState extends State<MainShell> {
   Widget build(BuildContext context) {
     final provider = context.watch<AppProvider>();
     final likesCount = provider.likesYou.length;
-    final chatsCount = provider.myConversations.length;
+    final activeConvs = provider.myConversations
+        .where((c) => c.isGroup || c.hasMessages)
+        .toList();
+    final messagedPartnerIds = activeConvs
+        .where((c) => !c.isGroup && c.partner != null)
+        .map((c) => c.partner!.id)
+        .toSet();
+    final unmessagedMatchesCount = provider.matches
+        .where(
+          (m) => !m.hasMessages && !messagedPartnerIds.contains(m.partner.id),
+        )
+        .length;
+    final chatsCount = activeConvs.length + unmessagedMatchesCount;
 
     return Scaffold(
       body: IndexedStack(index: _index, children: _pages),

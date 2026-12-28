@@ -404,6 +404,7 @@ class SwipeResult {
 class MatchItem {
   final String matchId;
   final String conversationId;
+  final bool hasMessages;
   final List<String> sharedHobbies;
   final int matchScore;
   final UserProfile partner;
@@ -411,6 +412,7 @@ class MatchItem {
   const MatchItem({
     required this.matchId,
     required this.conversationId,
+    this.hasMessages = false,
     required this.sharedHobbies,
     required this.matchScore,
     required this.partner,
@@ -420,6 +422,7 @@ class MatchItem {
     return MatchItem(
       matchId: (json['match_id'] ?? '').toString(),
       conversationId: (json['conversation_id'] ?? '').toString(),
+      hasMessages: json['has_messages'] == true,
       sharedHobbies: (json['shared_hobbies'] as List<dynamic>? ?? [])
           .map((e) => e.toString())
           .toList(),
@@ -437,6 +440,7 @@ class ConversationItem {
   final String id;
   final String type; // 'direct' or 'group'
   final bool isPublic;
+  final bool hasMessages;
   final String title;
   final String hobby;
   final List<String> sharedHobbies;
@@ -460,6 +464,7 @@ class ConversationItem {
     required this.id,
     required this.type,
     required this.isPublic,
+    this.hasMessages = true,
     required this.title,
     required this.hobby,
     required this.sharedHobbies,
@@ -484,10 +489,18 @@ class ConversationItem {
 
   factory ConversationItem.fromJson(Map<String, dynamic> json) {
     final t = (json['type'] ?? 'direct').toString();
+    final lastMsg = (json['last_message_text'] ?? '').toString();
+    final bool inferredHasMessages = json.containsKey('has_messages')
+        ? json['has_messages'] == true
+        : (t == 'group' ||
+            (lastMsg.trim().isNotEmpty &&
+                lastMsg != 'Matched on AfterPhive! Say hi 👋' &&
+                lastMsg != 'Chat started! Plan a session 👋'));
     return ConversationItem(
       id: (json['id'] ?? '').toString(),
       type: t,
       isPublic: json['is_public'] == true,
+      hasMessages: inferredHasMessages,
       title: (json['title'] ?? 'Hobby Chat').toString(),
       hobby: (json['hobby'] ?? '').toString(),
       sharedHobbies: (json['shared_hobbies'] as List<dynamic>? ?? [])
