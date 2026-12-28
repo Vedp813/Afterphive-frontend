@@ -1,3 +1,61 @@
+class CityOption {
+  final String city;
+  final String country;
+  final List<String> areas;
+
+  const CityOption({
+    required this.city,
+    required this.country,
+    this.areas = const [],
+  });
+
+  factory CityOption.fromJson(Map<String, dynamic> json) {
+    return CityOption(
+      city: (json['city'] ?? '').toString(),
+      country: (json['country'] ?? '').toString(),
+      areas: (json['areas'] as List<dynamic>? ?? [])
+          .map((e) => e.toString())
+          .toList(),
+    );
+  }
+
+  static const List<CityOption> fallbackList = [
+    CityOption(city: 'Bengaluru', country: 'India', areas: ['Indiranagar', 'Koramangala', 'HSR Layout', 'Whitefield', 'JP Nagar']),
+    CityOption(city: 'Mumbai', country: 'India', areas: ['Bandra', 'Andheri', 'Powai', 'Juhu', 'Colaba']),
+    CityOption(city: 'Pune', country: 'India', areas: ['Koregaon Park', 'Baner', 'Viman Nagar', 'Kothrud']),
+    CityOption(city: 'Delhi NCR', country: 'India', areas: ['Hauz Khas', 'Saket', 'Connaught Place', 'Gurugram', 'Noida']),
+    CityOption(city: 'Hyderabad', country: 'India', areas: ['Jubilee Hills', 'Gachibowli', 'HITEC City', 'Banjara Hills']),
+    CityOption(city: 'Ahmedabad', country: 'India', areas: ['Navrangpura', 'Prahlad Nagar', 'Bodakdev', 'SG Highway']),
+    CityOption(city: 'Chennai', country: 'India', areas: ['Adyar', 'Anna Nagar', 'Besant Nagar', 'OMR']),
+    CityOption(city: 'Kolkata', country: 'India', areas: ['Salt Lake', 'Ballygunge', 'New Town']),
+    CityOption(city: 'Chandigarh', country: 'India', areas: ['Sector 17', 'Sector 35']),
+    CityOption(city: 'Jaipur', country: 'India', areas: ['C-Scheme', 'Malviya Nagar']),
+    CityOption(city: 'Kochi', country: 'India', areas: ['Panampilly Nagar', 'Fort Kochi']),
+    CityOption(city: 'Goa', country: 'India', areas: ['Panjim', 'Assagao', 'Anjuna']),
+    CityOption(city: 'Surat', country: 'India', areas: ['Vesu', 'Adajan']),
+    CityOption(city: 'Vadodara', country: 'India', areas: ['Alkapuri', 'Gotri']),
+    CityOption(city: 'New York', country: 'USA', areas: ['Manhattan', 'Brooklyn', 'Williamsburg', 'Jersey City']),
+    CityOption(city: 'San Francisco', country: 'USA', areas: ['Marina', 'Mission', 'SoMa', 'Palo Alto', 'San Jose']),
+    CityOption(city: 'Seattle', country: 'USA', areas: ['Capitol Hill', 'Ballard', 'Bellevue']),
+    CityOption(city: 'Los Angeles', country: 'USA', areas: ['Santa Monica', 'Venice', 'Culver City']),
+    CityOption(city: 'Austin', country: 'USA', areas: ['Zilker', 'East Austin', 'Downtown']),
+    CityOption(city: 'Chicago', country: 'USA', areas: ['Lincoln Park', 'West Loop']),
+    CityOption(city: 'Boston', country: 'USA', areas: ['Back Bay', 'Cambridge', 'Somerville']),
+    CityOption(city: 'Toronto', country: 'Canada', areas: ['Downtown', 'High Park', 'Liberty Village', 'Mississauga']),
+    CityOption(city: 'Vancouver', country: 'Canada', areas: ['Kitsilano', 'Mount Pleasant', 'Yaletown']),
+    CityOption(city: 'Waterloo', country: 'Canada', areas: ['Uptown Waterloo', 'Kitchener']),
+    CityOption(city: 'Montreal', country: 'Canada', areas: ['Plateau', 'Mile End']),
+    CityOption(city: 'London', country: 'UK', areas: ['Shoreditch', 'Clapham', 'Islington', 'Camden']),
+    CityOption(city: 'Dublin', country: 'Ireland', areas: ['Grand Canal', 'Ranelagh']),
+    CityOption(city: 'Berlin', country: 'Germany', areas: ['Kreuzberg', 'Mitte']),
+    CityOption(city: 'Amsterdam', country: 'Netherlands', areas: ['De Pijp', 'Jordaan']),
+    CityOption(city: 'Dubai', country: 'UAE', areas: ['Dubai Marina', 'JLT', 'Downtown']),
+    CityOption(city: 'Singapore', country: 'Singapore', areas: ['Tiong Bahru', 'East Coast', 'Marina Bay']),
+    CityOption(city: 'Sydney', country: 'Australia', areas: ['Surry Hills', 'Bondi', 'Newtown']),
+    CityOption(city: 'Melbourne', country: 'Australia', areas: ['Fitzroy', 'St Kilda', 'Carlton']),
+  ];
+}
+
 class HobbyItem {
   final String name;
   final String emoji;
@@ -60,6 +118,7 @@ class HobbyCatalog {
           HobbyItem(name: 'Tennis', emoji: '🎾'),
           HobbyItem(name: 'Cricket', emoji: '🏏'),
           HobbyItem(name: 'Table Tennis', emoji: '🏓'),
+          HobbyItem(name: 'Volleyball', emoji: '🏐'),
         ],
       ),
       HobbyCategory(
@@ -72,6 +131,8 @@ class HobbyCatalog {
           HobbyItem(name: 'Gym Buddy', emoji: '🏋️'),
           HobbyItem(name: 'Hiking', emoji: '🥾'),
           HobbyItem(name: 'Yoga', emoji: '🧘'),
+          HobbyItem(name: 'Swimming', emoji: '🏊'),
+          HobbyItem(name: 'Skating', emoji: '🛼'),
         ],
       ),
       HobbyCategory(
@@ -82,6 +143,7 @@ class HobbyCatalog {
           HobbyItem(name: 'Board Games', emoji: '🎲'),
           HobbyItem(name: 'Coffee & Walk', emoji: '☕'),
           HobbyItem(name: 'Book Club', emoji: '📚'),
+          HobbyItem(name: 'Trivia & Quizzes', emoji: '🧠'),
           HobbyItem(name: 'Foodie Walks', emoji: '🍜'),
         ],
       ),
@@ -147,6 +209,7 @@ class UserProfile {
   final String bio;
   final String city;
   final List<String> hobbies;
+  final List<String> photos;
   final String skillLevel;
   final List<String> availability;
   final List<String> lookingFor;
@@ -160,6 +223,7 @@ class UserProfile {
   final List<String> sharedHobbies;
   final int matchScore;
   final String matchReason;
+  final String distanceLabel;
   final bool likedYou;
   final String incomingSparkNote;
 
@@ -170,6 +234,7 @@ class UserProfile {
     this.bio = '',
     this.city = 'Nearby',
     this.hobbies = const [],
+    this.photos = const [],
     this.skillLevel = 'Casual / Just for Fun',
     this.availability = const [],
     this.lookingFor = const [],
@@ -181,9 +246,12 @@ class UserProfile {
     this.sharedHobbies = const [],
     this.matchScore = 75,
     this.matchReason = '',
+    this.distanceLabel = '',
     this.likedYou = false,
     this.incomingSparkNote = '',
   });
+
+  String? get primaryPhoto => photos.isNotEmpty ? photos.first : null;
 
   factory UserProfile.fromJson(Map<String, dynamic> json) {
     return UserProfile(
@@ -194,6 +262,11 @@ class UserProfile {
       city: (json['city'] ?? 'Nearby').toString(),
       hobbies: (json['hobbies'] as List<dynamic>? ?? [])
           .map((e) => e.toString())
+          .toList(),
+      photos: (json['photos'] as List<dynamic>? ?? [])
+          .map((e) => e.toString())
+          .where((s) => s.isNotEmpty)
+          .take(2)
           .toList(),
       skillLevel: (json['skill_level'] ?? 'Casual / Just for Fun').toString(),
       availability: (json['availability'] as List<dynamic>? ?? [])
@@ -214,6 +287,7 @@ class UserProfile {
           ? (json['match_score'] as num).toInt()
           : 78,
       matchReason: (json['match_reason'] ?? '').toString(),
+      distanceLabel: (json['distance_label'] ?? '').toString(),
       likedYou: json['liked_you'] == true,
       incomingSparkNote: (json['incoming_spark_note'] ?? '').toString(),
     );
@@ -226,6 +300,7 @@ class UserProfile {
         'bio': bio,
         'city': city,
         'hobbies': hobbies,
+        'photos': photos,
         'skill_level': skillLevel,
         'availability': availability,
         'looking_for': lookingFor,
@@ -237,6 +312,42 @@ class UserProfile {
       };
 }
 
+class DiscoverFeedResult {
+  final List<UserProfile> items;
+  final int? dailyLikesRemaining;
+  final int dailyLikesLimit;
+  final String? nextResetAt;
+  final int? secondsUntilReset;
+
+  const DiscoverFeedResult({
+    required this.items,
+    this.dailyLikesRemaining,
+    this.dailyLikesLimit = 10,
+    this.nextResetAt,
+    this.secondsUntilReset,
+  });
+
+  factory DiscoverFeedResult.fromJson(Map<String, dynamic> json) {
+    final rawItems = (json['items'] as List<dynamic>? ?? []);
+    return DiscoverFeedResult(
+      items: rawItems
+          .whereType<Map<String, dynamic>>()
+          .map(UserProfile.fromJson)
+          .toList(),
+      dailyLikesRemaining: (json['daily_likes_remaining'] is num)
+          ? (json['daily_likes_remaining'] as num).toInt()
+          : null,
+      dailyLikesLimit: (json['daily_likes_limit'] is num)
+          ? (json['daily_likes_limit'] as num).toInt()
+          : 10,
+      nextResetAt: json['next_reset_at']?.toString(),
+      secondsUntilReset: (json['seconds_until_reset'] is num)
+          ? (json['seconds_until_reset'] as num).toInt()
+          : null,
+    );
+  }
+}
+
 class SwipeResult {
   final bool matched;
   final String action;
@@ -244,6 +355,10 @@ class SwipeResult {
   final List<String> sharedHobbies;
   final int matchScore;
   final UserProfile? partner;
+  final int? dailyLikesRemaining;
+  final int? dailyLikesLimit;
+  final String? nextResetAt;
+  final int? secondsUntilReset;
 
   const SwipeResult({
     required this.matched,
@@ -252,6 +367,10 @@ class SwipeResult {
     this.sharedHobbies = const [],
     this.matchScore = 80,
     this.partner,
+    this.dailyLikesRemaining,
+    this.dailyLikesLimit,
+    this.nextResetAt,
+    this.secondsUntilReset,
   });
 
   factory SwipeResult.fromJson(Map<String, dynamic> json) {
@@ -267,6 +386,16 @@ class SwipeResult {
           : 82,
       partner: json['partner'] is Map<String, dynamic>
           ? UserProfile.fromJson(json['partner'] as Map<String, dynamic>)
+          : null,
+      dailyLikesRemaining: (json['daily_likes_remaining'] is num)
+          ? (json['daily_likes_remaining'] as num).toInt()
+          : null,
+      dailyLikesLimit: (json['daily_likes_limit'] is num)
+          ? (json['daily_likes_limit'] as num).toInt()
+          : null,
+      nextResetAt: json['next_reset_at']?.toString(),
+      secondsUntilReset: (json['seconds_until_reset'] is num)
+          ? (json['seconds_until_reset'] as num).toInt()
           : null,
     );
   }
@@ -313,6 +442,8 @@ class ConversationItem {
   final List<String> sharedHobbies;
   final String emoji;
   final String city;
+  final String distanceLabel;
+  final String notificationMode;
   final String description;
   final String nextSessionText;
   final int maxMembers;
@@ -334,6 +465,8 @@ class ConversationItem {
     required this.sharedHobbies,
     required this.emoji,
     required this.city,
+    this.distanceLabel = '',
+    this.notificationMode = 'plans_only',
     required this.description,
     required this.nextSessionText,
     required this.maxMembers,
@@ -350,9 +483,10 @@ class ConversationItem {
   bool get isGroup => type == 'group';
 
   factory ConversationItem.fromJson(Map<String, dynamic> json) {
+    final t = (json['type'] ?? 'direct').toString();
     return ConversationItem(
       id: (json['id'] ?? '').toString(),
-      type: (json['type'] ?? 'direct').toString(),
+      type: t,
       isPublic: json['is_public'] == true,
       title: (json['title'] ?? 'Hobby Chat').toString(),
       hobby: (json['hobby'] ?? '').toString(),
@@ -361,6 +495,10 @@ class ConversationItem {
           .toList(),
       emoji: (json['emoji'] ?? '⚡').toString(),
       city: (json['city'] ?? 'Nearby').toString(),
+      distanceLabel: (json['distance_label'] ?? '').toString(),
+      notificationMode: (json['notification_mode'] ??
+              (t == 'direct' ? 'all' : 'plans_only'))
+          .toString(),
       description: (json['description'] ?? '').toString(),
       nextSessionText: (json['next_session_text'] ?? '').toString(),
       maxMembers: (json['max_members'] is num)
@@ -393,7 +531,9 @@ class MeetupPlan {
   final String title;
   final String whenText;
   final String locationText;
+  final int? maxSpots;
   final List<String> rsvpUserIds;
+  final List<String> waitlistUserIds;
 
   const MeetupPlan({
     required this.hobby,
@@ -401,8 +541,13 @@ class MeetupPlan {
     required this.title,
     required this.whenText,
     required this.locationText,
+    this.maxSpots,
     required this.rsvpUserIds,
+    this.waitlistUserIds = const [],
   });
+
+  bool get isFull =>
+      maxSpots != null && maxSpots! >= 2 && rsvpUserIds.length >= maxSpots!;
 
   factory MeetupPlan.fromJson(Map<String, dynamic> json) {
     return MeetupPlan(
@@ -411,7 +556,13 @@ class MeetupPlan {
       title: (json['title'] ?? 'After-5 Session').toString(),
       whenText: (json['when_text'] ?? 'Today · 6:30 PM').toString(),
       locationText: (json['location_text'] ?? 'TBD').toString(),
+      maxSpots: (json['max_spots'] is num && (json['max_spots'] as num) >= 2)
+          ? (json['max_spots'] as num).toInt()
+          : null,
       rsvpUserIds: (json['rsvp_user_ids'] as List<dynamic>? ?? [])
+          .map((e) => e.toString())
+          .toList(),
+      waitlistUserIds: (json['waitlist_user_ids'] as List<dynamic>? ?? [])
           .map((e) => e.toString())
           .toList(),
     );

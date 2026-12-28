@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "585524272623",
+    "project_id": "awalk-145dc",
+    "storage_bucket": "awalk-145dc.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:585524272623:android:9c7f16fc45b3d9fd652a1a",
+        "android_client_info": {
+          "package_name": "com.afterphive.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "585524272623-0466a5defa63s2kqn2v7b0i86n1f4ebm.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBct4dCZh91zoYFjPHpVU57qNVTLjqeCsg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "585524272623-0466a5defa63s2kqn2v7b0i86n1f4ebm.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

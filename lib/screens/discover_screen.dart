@@ -3,10 +3,12 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../component/fun_widgets.dart';
+import '../component/guest_upgrade_sheet.dart';
 import '../component/hobby_swipe_card.dart';
 import '../component/match_celebration_dialog.dart';
 import '../models/models.dart';
 import '../provider/app_provider.dart';
+import '../service/api_service.dart';
 import '../theme/app_theme.dart';
 import 'chat_room_screen.dart';
 import 'onboarding_screen.dart';
@@ -40,6 +42,23 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     if (me == null) return;
 
     _dragProgress.value = 0.0;
+
+    if ((action == 'like' || action == 'spark') && provider.isGuest) {
+      await showGuestUpgradeSheet(
+        context,
+        actionLabel: 'match with hobby buddies',
+      );
+      return;
+    }
+
+    final isAcceptingInvite =
+        target.likedYou || provider.likesYou.any((u) => u.id == target.id);
+    if ((action == 'like' || action == 'spark') &&
+        !isAcceptingInvite &&
+        !provider.hasLikesRemaining) {
+      _showDailyLikesSheet(context, triggeredByLimit: true);
+      return;
+    }
 
     try {
       final result = await provider.swipeOnProfile(
@@ -84,12 +103,155 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
         );
       }
     } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString())),
+      if (!context.mounted) return;
+      if (e is ApiException && e.statusCode == 403 && provider.isGuest) {
+        await showGuestUpgradeSheet(
+          context,
+          actionLabel: 'match with hobby buddies',
         );
+        return;
       }
+      if (e is ApiException && e.statusCode == 429) {
+        _showDailyLikesSheet(context, triggeredByLimit: true);
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString())),
+      );
     }
+  }
+
+  void _showDailyLikesSheet(
+    BuildContext context, {
+    bool triggeredByLimit = false,
+  }) {
+    final provider = context.read<AppProvider>();
+    final remaining = provider.dailyLikesRemaining;
+    final isOut = triggeredByLimit || remaining <= 0;
+
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(22, 14, 22, 28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 36,
+              height: 4,
+              decoration: BoxDecoration(
+                color: AppColors.border,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(height: 20),
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                color: isOut ? AppColors.brandSoft : AppColors.matchGreenSoft,
+                shape: BoxShape.circle,
+              ),
+              alignment: Alignment.center,
+              child: Icon(
+                Icons.favorite_rounded,
+                size: 26,
+                color: isOut ? AppColors.brand : AppColors.matchGreen,
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              isOut
+                  ? "You've used all 10 likes for today"
+                  : '$remaining of ${AppProvider.dailyLikesMax} Daily Likes Left',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 19,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.3,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              isOut
+                  ? 'Every member gets 10 free outgoing likes each day so hobby matches stay genuine. 10 fresh likes drop at ${provider.resetCountdownText}!'
+                  : 'Swiping right or sending an Opening Note (💬) uses 1 of your 10 daily likes (resets at ${provider.resetCountdownText}). Accepting Play Invites and Passing (✕) are always free!',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 14,
+                height: 1.45,
+                color: AppColors.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 16),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceWarm,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AppColors.hairline),
+              ),
+              child: const Column(
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.close_rounded,
+                        size: 18,
+                        color: AppColors.textPrimary,
+                      ),
+                      SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Accepting Play Invites & Passing (✕) are always free',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.groups_rounded,
+                        size: 18,
+                        color: AppColors.matchGreen,
+                      ),
+                      SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Group Squads & active 1-on-1 chats stay open',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 18),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Got it'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _openProfileDetailSheet(BuildContext context, UserProfile p) {
@@ -129,6 +291,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                           name: p.name,
                           seed: p.id + p.name,
                           preferredHex: p.avatarColor,
+                          photoUrl: p.primaryPhoto,
                           size: 62,
                           showOnlineDot: true,
                         ),
@@ -146,7 +309,9 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                p.city,
+                                p.distanceLabel.isNotEmpty
+                                    ? '${p.city} · ${p.distanceLabel}'
+                                    : p.city,
                                 style: const TextStyle(
                                   fontSize: 14,
                                   color: AppColors.textSecondary,
@@ -175,6 +340,27 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                         ),
                       ],
                     ),
+                    if (p.photos.isNotEmpty) ...[
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        height: 180,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: p.photos.length,
+                          separatorBuilder: (_, _) =>
+                              const SizedBox(width: 10),
+                          itemBuilder: (_, i) => ClipRRect(
+                            borderRadius: BorderRadius.circular(16),
+                            child: ProfilePhotoImage(
+                              photoData: p.photos[i],
+                              width: p.photos.length == 1 ? 300 : 210,
+                              height: 180,
+                              fit: BoxFit.cover,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                     if (p.matchReason.isNotEmpty) ...[
                       const SizedBox(height: 14),
                       Container(
@@ -304,6 +490,21 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
   }
 
   void _openSparkModal(BuildContext context, UserProfile target) {
+    final provider = context.read<AppProvider>();
+    if (provider.isGuest) {
+      showGuestUpgradeSheet(
+        context,
+        actionLabel: 'send an opening note & match',
+      );
+      return;
+    }
+    final isAcceptingInvite =
+        target.likedYou || provider.likesYou.any((u) => u.id == target.id);
+    if (!isAcceptingInvite && !provider.hasLikesRemaining) {
+      _showDailyLikesSheet(context, triggeredByLimit: true);
+      return;
+    }
+
     final shared = target.sharedHobbies;
     String selectedHobby = shared.isNotEmpty
         ? shared.first
@@ -443,7 +644,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                   Row(
                     children: [
                       const Text(
-                        'Interested in Playing',
+                        'Play Invites',
                         style: TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.w800,
@@ -461,7 +662,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                           borderRadius: BorderRadius.circular(100),
                         ),
                         child: const Text(
-                          'Free on AfterPhive',
+                          'Free to Accept',
                           style: TextStyle(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w700,
@@ -473,7 +674,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                   ),
                   const SizedBox(height: 4),
                   const Text(
-                    'People who already swiped right on your hobbies.',
+                    'People who already invited you to play — accept to match or dismiss.',
                     style: TextStyle(
                       fontSize: 13.5,
                       color: AppColors.textSecondary,
@@ -505,6 +706,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                                         name: u.name,
                                         seed: u.id + u.name,
                                         preferredHex: u.avatarColor,
+                                        photoUrl: u.primaryPhoto,
                                         size: 48,
                                       ),
                                       const SizedBox(width: 12),
@@ -530,6 +732,18 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                                           ],
                                         ),
                                       ),
+                                      IconButton(
+                                        tooltip: 'Dismiss invite',
+                                        onPressed: () {
+                                          _handleSwipe(context, u, 'pass');
+                                        },
+                                        icon: const Icon(
+                                          Icons.close_rounded,
+                                          color: AppColors.textSecondary,
+                                          size: 20,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 4),
                                       ElevatedButton(
                                         style: ElevatedButton.styleFrom(
                                           padding: const EdgeInsets.symmetric(
@@ -596,35 +810,82 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 14, 6),
+            padding: const EdgeInsets.fromLTRB(20, 8, 12, 6),
             child: Row(
               children: [
-                RichText(
-                  text: const TextSpan(
-                    style: TextStyle(
-                      fontSize: 25,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.7,
+                Expanded(
+                  child: RichText(
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    text: const TextSpan(
+                      style: TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.7,
+                      ),
+                      children: [
+                        TextSpan(
+                          text: 'AfterPhive',
+                          style: TextStyle(color: AppColors.textPrimary),
+                        ),
+                        TextSpan(
+                          text: '.',
+                          style: TextStyle(color: AppColors.brand),
+                        ),
+                      ],
                     ),
-                    children: [
-                      TextSpan(
-                        text: 'AfterPhive',
-                        style: TextStyle(color: AppColors.textPrimary),
-                      ),
-                      TextSpan(
-                        text: '.',
-                        style: TextStyle(color: AppColors.brand),
-                      ),
-                    ],
                   ),
                 ),
-                const Spacer(),
+                GestureDetector(
+                  onTap: () => _showDailyLikesSheet(context),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: provider.hasLikesRemaining
+                          ? AppColors.surface
+                          : AppColors.brandSoft,
+                      borderRadius: BorderRadius.circular(100),
+                      border: Border.all(
+                        color: provider.hasLikesRemaining
+                            ? AppColors.hairline
+                            : AppColors.brand.withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.favorite_rounded,
+                          size: 14,
+                          color: provider.hasLikesRemaining
+                              ? AppColors.brand
+                              : AppColors.textSecondary,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          '${provider.dailyLikesRemaining}/${AppProvider.dailyLikesMax}',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w800,
+                            color: provider.hasLikesRemaining
+                                ? AppColors.textPrimary
+                                : AppColors.brand,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
                 GestureDetector(
                   onTap: () => _openLikesYouSheet(context),
                   child: Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 7,
+                      horizontal: 10,
+                      vertical: 6,
                     ),
                     decoration: BoxDecoration(
                       color: provider.likesYou.isNotEmpty
@@ -641,18 +902,18 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
-                          Icons.favorite_rounded,
+                          Icons.mark_email_unread_outlined,
                           size: 15,
                           color: provider.likesYou.isNotEmpty
                               ? AppColors.brand
                               : AppColors.textSecondary,
                         ),
-                        const SizedBox(width: 5),
+                        const SizedBox(width: 4),
                         Text(
-                          'Likes (${provider.likesYou.length})',
+                          '${provider.likesYou.length}',
                           style: TextStyle(
                             fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.w800,
                             color: provider.likesYou.isNotEmpty
                                 ? AppColors.brand
                                 : AppColors.textPrimary,
@@ -662,7 +923,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(width: 4),
+                const SizedBox(width: 2),
                 IconButton(
                   visualDensity: VisualDensity.compact,
                   tooltip: 'Edit My Hobbies',
@@ -677,7 +938,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                   icon: const Icon(
                     Icons.tune_rounded,
                     color: AppColors.textPrimary,
-                    size: 22,
+                    size: 21,
                   ),
                 ),
               ],
@@ -790,6 +1051,8 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                               profile: feed.first,
                               catalog: provider.catalog,
                               isFrontCard: true,
+                              canLike: !provider.isGuest &&
+                                  provider.hasLikesRemaining,
                               controller: _cardController,
                               onDragProgress: (p) => _dragProgress.value = p,
                               onLike: () =>
@@ -854,12 +1117,28 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                   ),
                   _actionCircle(
                     icon: Icons.favorite_rounded,
-                    iconColor: Colors.white,
-                    bg: AppColors.brand,
+                    iconColor: provider.hasLikesRemaining
+                        ? Colors.white
+                        : AppColors.textSecondary,
+                    bg: provider.hasLikesRemaining
+                        ? AppColors.brand
+                        : AppColors.surfaceSubtle,
                     size: 58,
-                    glowColor: AppColors.brand,
+                    glowColor:
+                        provider.hasLikesRemaining ? AppColors.brand : null,
                     onTap: () {
                       HapticFeedback.mediumImpact();
+                      if (provider.isGuest) {
+                        showGuestUpgradeSheet(
+                          context,
+                          actionLabel: 'match with hobby buddies',
+                        );
+                        return;
+                      }
+                      if (!provider.hasLikesRemaining) {
+                        _showDailyLikesSheet(context, triggeredByLimit: true);
+                        return;
+                      }
                       _cardController.swipeRight();
                     },
                   ),
@@ -954,23 +1233,66 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
               ),
             ),
             const SizedBox(height: 20),
-            ElevatedButton.icon(
+            if (provider.likesYou.isNotEmpty) ...[
+              ElevatedButton.icon(
+                onPressed: () => _openLikesYouSheet(context),
+                icon: const Icon(Icons.mark_email_unread_outlined, size: 18),
+                label: Text('View Waiting Invites (${provider.likesYou.length})'),
+              ),
+              const SizedBox(height: 10),
+            ],
+            OutlinedButton.icon(
               onPressed: () async {
-                final count = await provider.recyclePassedProfiles();
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        count > 0
-                            ? 'Restored $count skipped profiles'
-                            : 'Feed refreshed',
+                try {
+                  final count = await provider.recyclePassedProfiles();
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          count > 0
+                              ? 'Restored $count skipped profiles'
+                              : 'Feed refreshed',
+                        ),
                       ),
-                    ),
-                  );
+                    );
+                  }
+                } catch (e) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(e.toString())),
+                    );
+                  }
                 }
               },
               icon: const Icon(Icons.refresh_rounded, size: 18),
               label: const Text('Review Skipped Profiles'),
+            ),
+            const SizedBox(height: 8),
+            TextButton.icon(
+              onPressed: () async {
+                try {
+                  final count = await provider.reloadDemoProfilesForTesting();
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          count > 0
+                              ? 'Reloaded $count demo profiles for testing'
+                              : 'Demo profiles refreshed',
+                        ),
+                      ),
+                    );
+                  }
+                } catch (e) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(e.toString())),
+                    );
+                  }
+                }
+              },
+              icon: const Icon(Icons.science_outlined, size: 17),
+              label: const Text('Reload Demo Profiles'),
             ),
             if (provider.selectedHobbyFilter != 'All') ...[
               const SizedBox(height: 8),

@@ -5,10 +5,14 @@ import 'provider/app_provider.dart';
 import 'screens/auth_screen.dart';
 import 'screens/main_shell.dart';
 import 'screens/onboarding_screen.dart';
+import 'service/firebase_auth_service.dart';
+import 'service/notification_service.dart';
 import 'theme/app_theme.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Safe non-throwing initialization: works immediately when google-services.json / GoogleService-Info.plist is added
+  await FirebaseAuthService.ensureFirebaseReady();
   runApp(const AfterPhiveApp());
 }
 
@@ -22,6 +26,7 @@ class AfterPhiveApp extends StatelessWidget {
       child: MaterialApp(
         title: 'AfterPhive',
         debugShowCheckedModeBanner: false,
+        scaffoldMessengerKey: NotificationService.messengerKey,
         theme: AppTheme.darkTheme,
         home: const _RootGate(),
       ),

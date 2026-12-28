@@ -67,6 +67,8 @@ class ApiService {
     final map = <String, String>{
       'Content-Type': 'application/json',
       'Accept': 'application/json',
+      'X-Timezone-Offset-Minutes':
+          DateTime.now().timeZoneOffset.inMinutes.toString(),
     };
     if (auth && _accessToken != null && _accessToken!.isNotEmpty) {
       map['Authorization'] = 'Bearer $_accessToken';
@@ -115,6 +117,21 @@ class ApiService {
     } catch (e) {
       throw ApiException(
         'Cannot reach AfterPhive server ($_baseUrl). Make sure the backend is running or check Server Settings.',
+      );
+    }
+
+    if ((resp.statusCode == 502 ||
+            resp.statusCode == 503 ||
+            resp.statusCode == 504) &&
+        allowRetry) {
+      // Render free-tier containers can briefly return 502/503 while waking up; retry once smoothly.
+      await Future<void>.delayed(const Duration(seconds: 2));
+      return _request(
+        method,
+        path,
+        body: body,
+        auth: auth,
+        allowRetry: false,
       );
     }
 
@@ -198,7 +215,8 @@ class ApiService {
     return _request(
       'POST',
       '/auth/register',
-      auth: false,
+      auth: true,
+      allowRetry: false,
       body: {
         'email': email.trim(),
         'password': password,
@@ -215,7 +233,8 @@ class ApiService {
     return _request(
       'POST',
       '/auth/email-login',
-      auth: false,
+      auth: true,
+      allowRetry: false,
       body: {
         'email': email.trim(),
         'password': password,
@@ -234,6 +253,24 @@ class ApiService {
     );
   }
 
+  Future<Map<String, dynamic>> loginWithFirebase({
+    required String idToken,
+    String? name,
+    String city = 'Bengaluru',
+  }) {
+    return _request(
+      'POST',
+      '/auth/firebase',
+      auth: true,
+      allowRetry: false,
+      body: {
+        'id_token': idToken,
+        'city': city,
+        if (name != null && name.trim().isNotEmpty) 'name': name.trim(),
+      },
+    );
+  }
+
   Future<UserProfile> getMe() async {
     final data = await _request('GET', '/auth/me');
     return UserProfile.fromJson(data);
@@ -246,24 +283,69 @@ class ApiService {
     return HobbyCatalog.fromJson(data);
   }
 
+  Future<List<CityOption>> fetchCities({String? query}) async {
+    try {
+      final qs = (query != null && query.trim().isNotEmpty)
+          ? '?q=${Uri.encodeQueryComponent(query.trim())}'
+          : '';
+      final data = await _request('GET', '/cities$qs', auth: false);
+      final raw = (data['items'] as List<dynamic>? ?? []);
+      final parsed = raw
+          .whereType<Map<String, dynamic>>()
+          .map(CityOption.fromJson)
+          .toList();
+      if (parsed.isNotEmpty || (query != null && query.trim().isNotEmpty)) {
+        return parsed;
+      }
+    } catch (_) {}
+    final q = (query ?? '').trim().toLowerCase();
+    if (q.isEmpty) return CityOption.fallbackList;
+    return CityOption.fallbackList.where((c) {
+      return c.city.toLowerCase().contains(q) ||
+          c.country.toLowerCase().contains(q) ||
+          c.areas.any((a) => a.toLowerCase().contains(q));
+    }).toList();
+  }
+
   Future<UserProfile> updateProfile(Map<String, dynamic> patch) async {
     final data = await _request('PATCH', '/profile/me', body: patch);
     return UserProfile.fromJson(data);
   }
 
+  Future<void> registerFcmToken(String token, {String platform = 'mobile'}) async {
+    try {
+      await _request(
+        'POST',
+        '/profile/fcm-token',
+        body: {'token': token, 'platform': platform},
+      );
+    } catch (_) {}
+  }
+
+  Future<void> removeFcmToken(String token) async {
+    try {
+      await _request(
+        'POST',
+        '/profile/fcm-token/remove',
+        body: {'token': token},
+      );
+    } catch (_) {}
+  }
+
   // ---------------- Discover & Swipes ----------------
 
-  Future<List<UserProfile>> fetchDiscoverFeed({String? hobby}) async {
-    var path = '/discover/feed?limit=30';
+  Future<DiscoverFeedResult> fetchDiscoverFeedWithQuota({String? hobby}) async {
+    var path = '/discover/feed?limit=40';
     if (hobby != null && hobby.isNotEmpty && hobby != 'All') {
       path += '&hobby=${Uri.encodeQueryComponent(hobby)}';
     }
     final data = await _request('GET', path);
-    final items = (data['items'] as List<dynamic>? ?? []);
-    return items
-        .whereType<Map<String, dynamic>>()
-        .map(UserProfile.fromJson)
-        .toList();
+    return DiscoverFeedResult.fromJson(data);
+  }
+
+  Future<List<UserProfile>> fetchDiscoverFeed({String? hobby}) async {
+    final res = await fetchDiscoverFeedWithQuota(hobby: hobby);
+    return res.items;
   }
 
   Future<SwipeResult> sendSwipe({
@@ -300,6 +382,10 @@ class ApiService {
   Future<int> resetPasses() async {
     final data = await _request('POST', '/discover/reset-passes');
     return (data['reset_count'] as num?)?.toInt() ?? 0;
+  }
+
+  Future<Map<String, dynamic>> resetDemoProfiles() async {
+    return _request('POST', '/discover/reset-demo');
   }
 
   Future<List<UserProfile>> fetchLikesYou() async {
@@ -442,6 +528,7 @@ class ApiService {
     required String title,
     required String whenText,
     required String locationText,
+    int? maxSpots,
   }) async {
     final data = await _request(
       'POST',
@@ -453,10 +540,23 @@ class ApiService {
           'title': title,
           'when_text': whenText,
           'location_text': locationText,
+          if (maxSpots != null && maxSpots >= 2) 'max_spots': maxSpots,
         },
       },
     );
     return ChatMessage.fromJson(data);
+  }
+
+  Future<ConversationItem> setConversationNotificationMode(
+    String conversationId,
+    String mode,
+  ) async {
+    final data = await _request(
+      'POST',
+      '/chats/$conversationId/notifications',
+      body: {'mode': mode},
+    );
+    return ConversationItem.fromJson(data);
   }
 
   Future<ChatMessage> togglePlanRsvp(

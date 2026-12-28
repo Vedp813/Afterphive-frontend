@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../component/fun_widgets.dart';
+import '../component/guest_upgrade_sheet.dart';
 import '../models/models.dart';
 import '../provider/app_provider.dart';
 import '../theme/app_theme.dart';
@@ -33,6 +34,13 @@ class _GroupsScreenState extends State<GroupsScreen> {
 
   void _openCreateGroupSheet() {
     final provider = context.read<AppProvider>();
+    if (provider.isGuest) {
+      showGuestUpgradeSheet(
+        context,
+        actionLabel: 'create & join group squads',
+      );
+      return;
+    }
     final me = provider.currentUser;
     final myHobbies = me?.hobbies ?? [];
     final titleCtrl = TextEditingController();
@@ -518,7 +526,7 @@ class _GroupsScreenState extends State<GroupsScreen> {
                         const SizedBox(width: 3),
                         Expanded(
                           child: Text(
-                            '${group.city} · ${group.memberCount} of ${group.maxMembers} spots',
+                            '${group.city}${group.distanceLabel.isNotEmpty ? " · ${group.distanceLabel}" : ""} · ${group.memberCount}/${group.maxMembers} members',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -576,6 +584,7 @@ class _GroupsScreenState extends State<GroupsScreen> {
                             name: m.name,
                             seed: m.id + m.name,
                             preferredHex: m.avatarColor,
+                            photoUrl: m.primaryPhoto,
                             size: 26,
                           ),
                         ),
@@ -612,6 +621,13 @@ class _GroupsScreenState extends State<GroupsScreen> {
                   ),
                 ),
                 onPressed: () async {
+                  if (provider.isGuest) {
+                    final upgraded = await showGuestUpgradeSheet(
+                      context,
+                      actionLabel: 'join & chat in group squads',
+                    );
+                    if (!upgraded || !context.mounted) return;
+                  }
                   ConversationItem target = group;
                   if (!group.isMember) {
                     try {

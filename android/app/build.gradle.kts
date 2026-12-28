@@ -6,6 +6,7 @@ plugins {
     id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+    id("com.google.gms.google-services")
 }
 
 val keystoreProperties = Properties()
@@ -17,6 +18,11 @@ val releaseStoreFilePath = keystoreProperties.getProperty("storeFile")
 val hasReleaseKeystore = keystorePropertiesFile.exists() &&
     !releaseStoreFilePath.isNullOrBlank() &&
     file(releaseStoreFilePath).exists()
+
+dependencies {
+    implementation(platform("com.google.firebase:firebase-bom:34.12.0"))
+    implementation("com.google.firebase:firebase-analytics")
+}
 
 android {
     namespace = "com.example.afterphive"

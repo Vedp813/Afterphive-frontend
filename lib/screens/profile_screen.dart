@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../component/city_picker_sheet.dart';
 import '../component/fun_widgets.dart';
+import '../component/guest_upgrade_sheet.dart';
+import '../component/photo_picker_strip.dart';
 import '../provider/app_provider.dart';
 import '../theme/app_theme.dart';
 import 'onboarding_screen.dart';
@@ -9,40 +12,82 @@ import 'onboarding_screen.dart';
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
 
-  void _openServerDialog(BuildContext context, AppProvider provider) {
-    final ctrl = TextEditingController(text: provider.apiBaseUrl);
-    showDialog<void>(
+  Future<void> _changeMatchLocation(
+    BuildContext context,
+    AppProvider provider,
+    String currentCity,
+  ) async {
+    final selected = await showCityPickerSheet(
+      context,
+      currentCity: currentCity,
+    );
+    if (selected == null ||
+        selected.trim().isEmpty ||
+        selected.trim() == currentCity.trim()) {
+      return;
+    }
+    try {
+      await provider.updateMyProfile({'city': selected.trim()});
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Match location updated to ${selected.trim()} — showing nearby buddies first!',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.toString())),
+        );
+      }
+    }
+  }
+
+  void _openQuickPhotoSheet(BuildContext context, AppProvider provider) {
+    final initial = [...(provider.currentUser?.photos ?? <String>[])];
+    List<String> working = initial;
+    showModalBottomSheet<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.surface,
-        surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text(
-          'Server Endpoint',
-          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
-        ),
-        content: TextField(
-          controller: ctrl,
-          decoration: const InputDecoration(
-            hintText: 'https://afterphive-backend.onrender.com/api/v1',
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppColors.border,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(height: 16),
+              PhotoPickerStrip(
+                photos: working,
+                onChanged: (next) => setSheetState(() => working = next),
+              ),
+              const SizedBox(height: 18),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: () async {
+                    Navigator.pop(ctx);
+                    await provider.updateMyProfile({'photos': working});
+                  },
+                  child: const Text('Save Photos'),
+                ),
+              ),
+            ],
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () async {
-              await provider.setCustomServerUrl('');
-              if (ctx.mounted) Navigator.pop(ctx);
-            },
-            child: const Text('Reset'),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              await provider.setCustomServerUrl(ctrl.text);
-              if (ctx.mounted) Navigator.pop(ctx);
-            },
-            child: const Text('Save'),
-          ),
-        ],
       ),
     );
   }
@@ -61,37 +106,79 @@ class ProfileScreen extends StatelessWidget {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(20, 10, 20, 32),
         children: [
-          Row(
-            children: [
-              const Text(
-                'Profile',
-                style: TextStyle(
-                  fontSize: 26,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.7,
-                ),
-              ),
-              const Spacer(),
-              TextButton.icon(
-                onPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          const OnboardingScreen(isEditing: true),
-                    ),
-                  );
-                },
-                icon: const Icon(Icons.edit_outlined, size: 17),
-                label: const Text(
-                  'Edit',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-              ),
-            ],
+          const Text(
+            'Profile',
+            style: TextStyle(
+              fontSize: 26,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.7,
+            ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 14),
 
-          // Clean Profile Summary Card (Airbnb / Strava style)
+          if (me.isGuest) ...[
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: AppColors.brandSoft,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: AppColors.brand.withValues(alpha: 0.3),
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.verified_user_outlined,
+                    color: AppColors.brand,
+                  ),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Browsing as Guest',
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          'Sign in with Google or Email to unlock matching & chats while keeping your hobbies.',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                    ),
+                    onPressed: () => showGuestUpgradeSheet(
+                      context,
+                      actionLabel: 'save your profile & match',
+                    ),
+                    child: const Text(
+                      'Sign In',
+                      style: TextStyle(fontSize: 13),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+          ],
+
+          // Clean Profile Summary Card
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
@@ -105,12 +192,43 @@ class ProfileScreen extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    UserAvatar(
-                      name: me.name,
-                      seed: me.id + me.name,
-                      preferredHex: me.avatarColor,
-                      size: 66,
-                      showOnlineDot: true,
+                    GestureDetector(
+                      onTap: () => _openQuickPhotoSheet(context, provider),
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          UserAvatar(
+                            name: me.name,
+                            seed: me.id + me.name,
+                            preferredHex: me.avatarColor,
+                            photoUrl: me.primaryPhoto,
+                            size: 68,
+                            showOnlineDot: false,
+                          ),
+                          Positioned(
+                            right: -2,
+                            bottom: -2,
+                            child: Container(
+                              width: 26,
+                              height: 26,
+                              decoration: BoxDecoration(
+                                color: AppColors.textPrimary,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: AppColors.surface,
+                                  width: 2,
+                                ),
+                              ),
+                              alignment: Alignment.center,
+                              child: const Icon(
+                                Icons.camera_alt_rounded,
+                                size: 13,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                     const SizedBox(width: 16),
                     Expanded(
@@ -198,6 +316,85 @@ class ProfileScreen extends StatelessWidget {
 
           const SizedBox(height: 14),
 
+          // Dedicated 1-Tap Match Location Switcher Card
+          InkWell(
+            borderRadius: BorderRadius.circular(18),
+            onTap: () => _changeMatchLocation(context, provider, me.city),
+            child: Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: AppColors.hairline),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(
+                      color: AppColors.brandSoft,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    alignment: Alignment.center,
+                    child: const Icon(
+                      Icons.location_on_rounded,
+                      color: AppColors.brand,
+                      size: 21,
+                    ),
+                  ),
+                  const SizedBox(width: 13),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Text(
+                              'Match Location · ',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            Expanded(
+                              child: Text(
+                                me.city,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.brand,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        const Text(
+                          'Change your location anytime to get hobby matches & squads in that area.',
+                          style: TextStyle(
+                            fontSize: 12.3,
+                            height: 1.35,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    color: AppColors.textSecondary,
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 14),
+
           // Clean 3-Column Metrics Card
           Container(
             padding: const EdgeInsets.symmetric(vertical: 16),
@@ -236,11 +433,31 @@ class ProfileScreen extends StatelessWidget {
               children: [
                 ListTile(
                   leading: const Icon(
+                    Icons.add_a_photo_outlined,
+                    color: AppColors.textPrimary,
+                  ),
+                  title: Text(
+                    'Profile Photos (${me.photos.length}/2)',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 15,
+                    ),
+                  ),
+                  subtitle: const Text(
+                    'Optional activity or portrait photos',
+                    style: TextStyle(fontSize: 12.5),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => _openQuickPhotoSheet(context, provider),
+                ),
+                const Divider(height: 1, indent: 52),
+                ListTile(
+                  leading: const Icon(
                     Icons.tune_rounded,
                     color: AppColors.textPrimary,
                   ),
                   title: const Text(
-                    'Edit Interests & Availability',
+                    'Edit Profile & Interests',
                     style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
                   ),
                   trailing: const Icon(Icons.chevron_right_rounded),
@@ -263,29 +480,10 @@ class ProfileScreen extends StatelessWidget {
                     'AfterPhive Free Member',
                     style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
                   ),
-                  subtitle: const Text(
-                    'Unlimited swipes, undo, likes inbox & group squads',
-                    style: TextStyle(fontSize: 12.5),
-                  ),
-                ),
-                const Divider(height: 1, indent: 52),
-                ListTile(
-                  leading: const Icon(
-                    Icons.settings_ethernet_rounded,
-                    color: AppColors.textSecondary,
-                  ),
-                  title: const Text(
-                    'Server Endpoint',
-                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
-                  ),
                   subtitle: Text(
-                    provider.apiBaseUrl,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12),
+                    '10 daily likes (${provider.dailyLikesRemaining} left · resets 5:00 PM) · Free invites & passes',
+                    style: const TextStyle(fontSize: 12.5),
                   ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => _openServerDialog(context, provider),
                 ),
                 const Divider(height: 1, indent: 52),
                 ListTile(

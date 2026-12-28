@@ -29,8 +29,27 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.googleusercontent.apps.585524272623-jpn4a5qkq21govb5js68icojun46u4s7</string>
+			</array>
+		</dict>
+	</array>
+	<key>GIDClientID</key>
+	<string>585524272623-jpn4a5qkq21govb5js68icojun46u4s7.apps.googleusercontent.com</string>
+	<key>GIDServerClientID</key>
+	<string>585524272623-0466a5defa63s2kqn2v7b0i86n1f4ebm.apps.googleusercontent.com</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>AfterPhive uses your photo library so you can optionally share 1 or 2 hobby or profile photos.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>AfterPhive uses your camera so you can optionally take a hobby or profile photo.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

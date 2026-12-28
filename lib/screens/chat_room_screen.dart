@@ -4,9 +4,11 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../component/fun_widgets.dart';
+import '../component/guest_upgrade_sheet.dart';
 import '../config.dart';
 import '../models/models.dart';
 import '../provider/app_provider.dart';
+import '../service/notification_service.dart';
 import '../service/ws_client.dart';
 import '../theme/app_theme.dart';
 
@@ -44,6 +46,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   @override
   void initState() {
     super.initState();
+    NotificationService.activeConversationId = widget.conversationId;
     _conv = widget.initialConversation;
     _msgCtrl.addListener(() {
       final has = _msgCtrl.text.trim().isNotEmpty;
@@ -56,6 +59,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   @override
   void dispose() {
+    if (NotificationService.activeConversationId == widget.conversationId) {
+      NotificationService.activeConversationId = null;
+    }
     _typingClearTimer?.cancel();
     _pollTimer?.cancel();
     _socket.close();
@@ -158,6 +164,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   }
 
   Future<void> _sendText([String? preset]) async {
+    final provider = context.read<AppProvider>();
+    if (provider.isGuest) {
+      await showGuestUpgradeSheet(
+        context,
+        actionLabel: 'send chat messages',
+      );
+      return;
+    }
     final text = (preset ?? _msgCtrl.text).trim();
     if (text.isEmpty || _sending) return;
     if (preset == null) _msgCtrl.clear();
@@ -183,6 +197,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   }
 
   Future<void> _toggleRsvp(ChatMessage msg) async {
+    final provider = context.read<AppProvider>();
+    if (provider.isGuest) {
+      await showGuestUpgradeSheet(
+        context,
+        actionLabel: 'RSVP to meetup plans',
+      );
+      return;
+    }
     try {
       final updated = await context
           .read<AppProvider>()
@@ -204,10 +226,18 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   }
 
   void _openProposePlanSheet() {
+    final provider = context.read<AppProvider>();
+    if (provider.isGuest) {
+      showGuestUpgradeSheet(
+        context,
+        actionLabel: 'propose meetup plans',
+      );
+      return;
+    }
+    final isGroup = _conv?.isGroup == true;
     final defaultHobby = (_conv?.hobby.isNotEmpty == true)
         ? _conv!.hobby
-        : (context.read<AppProvider>().currentUser?.hobbies.firstOrNull ??
-            'Badminton');
+        : (provider.currentUser?.hobbies.firstOrNull ?? 'Badminton');
     final hobbyCtrl = TextEditingController(text: defaultHobby);
     final titleCtrl =
         TextEditingController(text: 'Evening $defaultHobby Session');
@@ -215,6 +245,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final whereCtrl = TextEditingController(
       text: _conv?.city ?? 'Central Court',
     );
+    final customSpotsCtrl = TextEditingController(text: '8');
+    // For Group Squads: 4 (Doubles), 6, 10 (5v5), 14 (7v7), -1 (Custom), 0 (Open/No cap)
+    // For 1-on-1 chats: auto-set to 2 spots!
+    int selectedPreset = isGroup ? 4 : 2;
 
     showModalBottomSheet<void>(
       context: context,
@@ -223,90 +257,148 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.fromLTRB(
-          20,
-          14,
-          20,
-          MediaQuery.of(ctx).viewInsets.bottom + 24,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Container(
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: AppColors.border,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            const Text(
-              'Propose a Meetup',
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.4,
-              ),
-            ),
-            const SizedBox(height: 4),
-            const Text(
-              'Shares an invite card in chat so everyone can RSVP in one tap.',
-              style: TextStyle(fontSize: 13.5, color: AppColors.textSecondary),
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: hobbyCtrl,
-              decoration: const InputDecoration(
-                hintText: 'Sport or activity',
-                prefixIcon: Icon(Icons.sports_tennis_rounded),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: titleCtrl,
-              decoration: const InputDecoration(
-                hintText: 'Session title',
-                prefixIcon: Icon(Icons.event_note_rounded),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Row(
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            14,
+            20,
+            MediaQuery.of(ctx).viewInsets.bottom + 24,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: TextField(
-                    controller: whenCtrl,
-                    decoration: const InputDecoration(hintText: 'When'),
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: AppColors.border,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
                   ),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: TextField(
-                    controller: whereCtrl,
-                    decoration: const InputDecoration(hintText: 'Where'),
+                const SizedBox(height: 16),
+                const Text(
+                  'Propose a Meetup',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.4,
                   ),
                 ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                onPressed: () async {
-                  if (titleCtrl.text.trim().isEmpty ||
-                      whenCtrl.text.trim().isEmpty) {
-                    return;
-                  }
-                  Navigator.pop(ctx);
-                  try {
-                    final created = await context
-                        .read<AppProvider>()
-                        .api
-                        .sendPlanMessage(
+                const SizedBox(height: 4),
+                Text(
+                  isGroup
+                      ? 'Set a player spot cap — extra players auto-join the waitlist!'
+                      : 'Shares a 2-player session invite card in chat.',
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: hobbyCtrl,
+                  decoration: const InputDecoration(
+                    hintText: 'Sport or activity',
+                    prefixIcon: Icon(Icons.sports_tennis_rounded),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: titleCtrl,
+                  decoration: const InputDecoration(
+                    hintText: 'Session title',
+                    prefixIcon: Icon(Icons.event_note_rounded),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: whenCtrl,
+                        decoration: const InputDecoration(hintText: 'When'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        controller: whereCtrl,
+                        decoration: const InputDecoration(hintText: 'Where'),
+                      ),
+                    ),
+                  ],
+                ),
+                if (isGroup) ...[
+                  const SizedBox(height: 14),
+                  const Text(
+                    'Player Spots',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      _spotChip('4 · Doubles', 4, selectedPreset, (v) {
+                        setSheetState(() => selectedPreset = v);
+                      }),
+                      _spotChip('6 Spots', 6, selectedPreset, (v) {
+                        setSheetState(() => selectedPreset = v);
+                      }),
+                      _spotChip('10 · 5v5', 10, selectedPreset, (v) {
+                        setSheetState(() => selectedPreset = v);
+                      }),
+                      _spotChip('14 · 7v7', 14, selectedPreset, (v) {
+                        setSheetState(() => selectedPreset = v);
+                      }),
+                      _spotChip('Custom', -1, selectedPreset, (v) {
+                        setSheetState(() => selectedPreset = v);
+                      }),
+                      _spotChip('Open (No cap)', 0, selectedPreset, (v) {
+                        setSheetState(() => selectedPreset = v);
+                      }),
+                    ],
+                  ),
+                  if (selectedPreset == -1) ...[
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: customSpotsCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        hintText: 'Max spots (e.g. 8)',
+                        prefixIcon: Icon(Icons.people_outline_rounded),
+                      ),
+                    ),
+                  ],
+                ],
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    onPressed: () async {
+                      if (titleCtrl.text.trim().isEmpty ||
+                          whenCtrl.text.trim().isEmpty) {
+                        return;
+                      }
+                      int? maxSpots;
+                      if (!isGroup) {
+                        maxSpots = 2;
+                      } else if (selectedPreset > 0) {
+                        maxSpots = selectedPreset;
+                      } else if (selectedPreset == -1) {
+                        final parsed = int.tryParse(customSpotsCtrl.text.trim());
+                        if (parsed != null && parsed >= 2) {
+                          maxSpots = parsed.clamp(2, 200);
+                        }
+                      }
+                      Navigator.pop(ctx);
+                      try {
+                        final created = await provider.api.sendPlanMessage(
                           conversationId: widget.conversationId,
                           hobby: hobbyCtrl.text.trim().isEmpty
                               ? 'Hangout'
@@ -314,24 +406,55 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                           title: titleCtrl.text.trim(),
                           whenText: whenCtrl.text.trim(),
                           locationText: whereCtrl.text.trim(),
+                          maxSpots: maxSpots,
                         );
-                    if (mounted &&
-                        !_messages.any((m) => m.id == created.id)) {
-                      setState(() => _messages = [..._messages, created]);
-                      _scrollToBottom();
-                    }
-                  } catch (e) {
-                    if (mounted) {
-                      ScaffoldMessenger.of(context)
-                          .showSnackBar(SnackBar(content: Text(e.toString())));
-                    }
-                  }
-                },
-                icon: const Icon(Icons.calendar_today_rounded, size: 17),
-                label: const Text('Share Meetup Invite'),
-              ),
+                        if (mounted &&
+                            !_messages.any((m) => m.id == created.id)) {
+                          setState(() => _messages = [..._messages, created]);
+                          _scrollToBottom();
+                        }
+                      } catch (e) {
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(e.toString())),
+                          );
+                        }
+                      }
+                    },
+                    icon: const Icon(Icons.calendar_today_rounded, size: 17),
+                    label: const Text('Share Meetup Invite'),
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _spotChip(
+    String label,
+    int value,
+    int current,
+    ValueChanged<int> onTap,
+  ) {
+    final active = current == value;
+    return GestureDetector(
+      onTap: () => onTap(value),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          color: active ? AppColors.textPrimary : AppColors.surfaceSubtle,
+          borderRadius: BorderRadius.circular(100),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w700,
+            color: active ? Colors.white : AppColors.textPrimary,
+          ),
         ),
       ),
     );
@@ -425,6 +548,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               name: title,
               seed: (_conv?.partner?.id ?? widget.conversationId) + title,
               preferredHex: _conv?.partner?.avatarColor,
+              photoUrl: _conv?.partner?.primaryPhoto,
               size: 38,
               isGroup: isGroup,
               hobbyForGroup: _conv?.hobby,
@@ -461,6 +585,65 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           ],
         ),
         actions: [
+          if (_conv != null && !provider.isGuest)
+            PopupMenuButton<String>(
+              tooltip: 'Notification Alerts',
+              color: AppColors.surface,
+              surfaceTintColor: Colors.transparent,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+              icon: Icon(
+                _conv!.notificationMode == 'muted'
+                    ? Icons.notifications_off_outlined
+                    : _conv!.notificationMode == 'all'
+                        ? Icons.notifications_active_outlined
+                        : Icons.notifications_outlined,
+                size: 21,
+                color: _conv!.notificationMode == 'muted'
+                    ? AppColors.textTertiary
+                    : AppColors.textPrimary,
+              ),
+              onSelected: (mode) async {
+                final messenger = ScaffoldMessenger.of(context);
+                try {
+                  final updated =
+                      await provider.api.setConversationNotificationMode(
+                    widget.conversationId,
+                    mode,
+                  );
+                  if (mounted) {
+                    setState(() => _conv = updated);
+                    final label = mode == 'muted'
+                        ? 'Notifications muted'
+                        : mode == 'all'
+                            ? 'Notifying on all messages'
+                            : 'Notifying on Meetup Plans & waitlist updates only';
+                    messenger.showSnackBar(
+                      SnackBar(content: Text(label)),
+                    );
+                  }
+                } catch (_) {}
+              },
+              itemBuilder: (_) => [
+                if (isGroup)
+                  CheckedPopupMenuItem(
+                    value: 'plans_only',
+                    checked: _conv!.notificationMode == 'plans_only',
+                    child: const Text('Plans & Waitlist Only (Default)'),
+                  ),
+                CheckedPopupMenuItem(
+                  value: 'all',
+                  checked: _conv!.notificationMode == 'all',
+                  child: const Text('All Messages'),
+                ),
+                CheckedPopupMenuItem(
+                  value: 'muted',
+                  checked: _conv!.notificationMode == 'muted',
+                  child: const Text('Mute Alerts'),
+                ),
+              ],
+            ),
           PopupMenuButton<String>(
             color: AppColors.surface,
             surfaceTintColor: Colors.transparent,
@@ -749,10 +932,16 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final dt = DateTime.tryParse(msg.createdAt)?.toLocal();
     final timeLabel = dt != null ? DateFormat.jm().format(dt) : '';
 
-    // Luma / Apple Calendar-style Meetup Invite Card
+    // Luma / Apple Calendar-style Meetup Invite Card with Spot Caps & Auto-Waitlist
     if (msg.messageType == 'plan' && msg.plan != null) {
       final plan = msg.plan!;
       final iAmGoing = plan.rsvpUserIds.contains(myId);
+      final waitlistPos = plan.waitlistUserIds.indexOf(myId) + 1;
+      final onWaitlist = waitlistPos > 0;
+      final isFull = plan.isFull;
+      final spotsText = plan.maxSpots != null
+          ? '${plan.rsvpUserIds.length}/${plan.maxSpots} spots filled${plan.waitlistUserIds.isNotEmpty ? " · ${plan.waitlistUserIds.length} waitlisted" : ""}'
+          : '${plan.rsvpUserIds.length} going · Open spots';
 
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 10),
@@ -858,22 +1047,35 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               const SizedBox(height: 12),
               Row(
                 children: [
-                  Text(
-                    '${plan.rsvpUserIds.length} going',
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textSecondary,
+                  Expanded(
+                    child: Text(
+                      spotsText,
+                      style: TextStyle(
+                        fontSize: 12.8,
+                        fontWeight: FontWeight.w700,
+                        color: isFull && !iAmGoing
+                            ? AppColors.brand
+                            : AppColors.textSecondary,
+                      ),
                     ),
                   ),
-                  const Spacer(),
+                  const SizedBox(width: 8),
                   ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
                       backgroundColor: iAmGoing
                           ? AppColors.matchGreenSoft
-                          : AppColors.brand,
-                      foregroundColor:
-                          iAmGoing ? AppColors.matchGreen : Colors.white,
+                          : onWaitlist
+                              ? AppColors.indigoSoft
+                              : isFull
+                                  ? AppColors.surfaceSubtle
+                                  : AppColors.brand,
+                      foregroundColor: iAmGoing
+                          ? AppColors.matchGreen
+                          : onWaitlist
+                              ? AppColors.indigo
+                              : isFull
+                                  ? AppColors.textPrimary
+                                  : Colors.white,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 14,
                         vertical: 8,
@@ -886,13 +1088,25 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     ),
                     onPressed: () => _toggleRsvp(msg),
                     icon: Icon(
-                      iAmGoing ? Icons.check_rounded : Icons.add_rounded,
-                      size: 16,
+                      iAmGoing
+                          ? Icons.check_rounded
+                          : onWaitlist
+                              ? Icons.hourglass_top_rounded
+                              : isFull
+                                  ? Icons.queue_rounded
+                                  : Icons.add_rounded,
+                      size: 15,
                     ),
                     label: Text(
-                      iAmGoing ? 'Going' : "I'm In",
+                      iAmGoing
+                          ? 'Going'
+                          : onWaitlist
+                              ? 'Waitlist #$waitlistPos'
+                              : isFull
+                                  ? 'Join Waitlist'
+                                  : "I'm In",
                       style: const TextStyle(
-                        fontSize: 13,
+                        fontSize: 12.8,
                         fontWeight: FontWeight.w700,
                       ),
                     ),

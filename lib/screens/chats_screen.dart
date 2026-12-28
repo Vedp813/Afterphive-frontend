@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../component/fun_widgets.dart';
+import '../component/guest_upgrade_sheet.dart';
 import '../models/models.dart';
 import '../provider/app_provider.dart';
 import '../theme/app_theme.dart';
@@ -47,31 +48,15 @@ class _ChatsScreenState extends State<ChatsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 10, 12, 4),
-              child: Row(
-                children: [
-                  const Text(
-                    'Messages',
-                    style: TextStyle(
-                      fontSize: 26,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.7,
-                    ),
-                  ),
-                  const Spacer(),
-                  IconButton(
-                    tooltip: 'Refresh',
-                    onPressed: () {
-                      provider.loadLikesYouAndMatches();
-                      provider.loadConversations();
-                    },
-                    icon: const Icon(
-                      Icons.refresh_rounded,
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                ],
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 10, 20, 8),
+              child: Text(
+                'Messages',
+                style: TextStyle(
+                  fontSize: 26,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.7,
+                ),
               ),
             ),
 
@@ -127,6 +112,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                               name: p.name,
                               seed: p.id + p.name,
                               preferredHex: p.avatarColor,
+                              photoUrl: p.primaryPhoto,
                               size: 52,
                               showStoryRing: true,
                             ),
@@ -168,9 +154,17 @@ class _ChatsScreenState extends State<ChatsScreen> {
             Expanded(
               child: RefreshIndicator(
                 color: AppColors.brand,
-                onRefresh: provider.loadConversations,
+                onRefresh: () async {
+                  await Future.wait([
+                    provider.loadLikesYouAndMatches(),
+                    provider.loadConversations(),
+                  ]);
+                },
                 child: filtered.isEmpty
                     ? ListView(
+                        physics: const AlwaysScrollableScrollPhysics(
+                          parent: BouncingScrollPhysics(),
+                        ),
                         padding: const EdgeInsets.all(32),
                         children: [
                           const SizedBox(height: 48),
@@ -189,27 +183,50 @@ class _ChatsScreenState extends State<ChatsScreen> {
                             ),
                           ),
                           const SizedBox(height: 14),
-                          const Text(
-                            'No conversations yet',
+                          Text(
+                            provider.isGuest
+                                ? 'Sign in to unlock messaging'
+                                : 'No conversations yet',
                             textAlign: TextAlign.center,
-                            style: TextStyle(
+                            style: const TextStyle(
                               fontSize: 17,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
                           const SizedBox(height: 6),
-                          const Text(
-                            'Match with people who share your interests or join a local group squad to start chatting.',
+                          Text(
+                            provider.isGuest
+                                ? 'Create a free account or continue with Google to match and chat — your selected hobbies stay saved!'
+                                : 'Match with people who share your interests or join a local group squad to start chatting.',
                             textAlign: TextAlign.center,
-                            style: TextStyle(
+                            style: const TextStyle(
                               fontSize: 13.5,
                               height: 1.4,
                               color: AppColors.textSecondary,
                             ),
                           ),
+                          if (provider.isGuest) ...[
+                            const SizedBox(height: 16),
+                            Center(
+                              child: ElevatedButton.icon(
+                                onPressed: () => showGuestUpgradeSheet(
+                                  context,
+                                  actionLabel: 'message hobby buddies',
+                                ),
+                                icon: const Icon(
+                                  Icons.verified_user_outlined,
+                                  size: 18,
+                                ),
+                                label: const Text('Sign In / Save Account'),
+                              ),
+                            ),
+                          ],
                         ],
                       )
                     : ListView.separated(
+                        physics: const AlwaysScrollableScrollPhysics(
+                          parent: BouncingScrollPhysics(),
+                        ),
                         padding: const EdgeInsets.only(bottom: 24),
                         itemCount: filtered.length,
                         separatorBuilder: (_, _) => const Divider(
@@ -253,6 +270,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
               name: conv.title,
               seed: (conv.partner?.id ?? conv.id) + conv.title,
               preferredHex: conv.partner?.avatarColor,
+              photoUrl: conv.partner?.primaryPhoto,
               size: 52,
               isGroup: conv.isGroup,
               hobbyForGroup: conv.hobby,

@@ -43,3 +43,10 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+/android/key.properties
+*.jks
+*.keystore
+
+# Local release binaries & service account secrets
+/releases/
+*firebase-adminsdk*.json

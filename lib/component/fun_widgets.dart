@@ -1,6 +1,73 @@
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+
+/// Decodes and caches compressed base64 data-URI photos so 120fps swiping never re-decodes bytes.
+class ProfilePhotoImage extends StatelessWidget {
+  static final Map<int, Uint8List> _byteCache = <int, Uint8List>{};
+
+  final String photoData;
+  final BoxFit fit;
+  final double? width;
+  final double? height;
+  final Widget? fallback;
+
+  const ProfilePhotoImage({
+    super.key,
+    required this.photoData,
+    this.fit = BoxFit.cover,
+    this.width,
+    this.height,
+    this.fallback,
+  });
+
+  static Uint8List? _decodeDataUri(String uri) {
+    final key = uri.hashCode;
+    final cached = _byteCache[key];
+    if (cached != null) return cached;
+    final commaIdx = uri.indexOf(',');
+    if (commaIdx < 0 || commaIdx >= uri.length - 1) return null;
+    try {
+      final bytes = base64Decode(uri.substring(commaIdx + 1));
+      if (_byteCache.length > 80) {
+        _byteCache.remove(_byteCache.keys.first);
+      }
+      _byteCache[key] = bytes;
+      return bytes;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (photoData.startsWith('data:image/')) {
+      final bytes = _decodeDataUri(photoData);
+      if (bytes != null) {
+        return Image.memory(
+          bytes,
+          fit: fit,
+          width: width,
+          height: height,
+          gaplessPlayback: true,
+          errorBuilder: (_, _, _) => fallback ?? const SizedBox.shrink(),
+        );
+      }
+    } else if (photoData.startsWith('http://') ||
+        photoData.startsWith('https://')) {
+      return Image.network(
+        photoData,
+        fit: fit,
+        width: width,
+        height: height,
+        errorBuilder: (_, _, _) => fallback ?? const SizedBox.shrink(),
+      );
+    }
+    return fallback ?? const SizedBox.shrink();
+  }
+}
 
 /// Maps hobby names to crisp Material vector icons (zero loud emoji clutter).
 class HobbyIcons {
@@ -58,6 +125,7 @@ class UserAvatar extends StatelessWidget {
   final String name;
   final String seed;
   final String? preferredHex;
+  final String? photoUrl;
   final double size;
   final bool showOnlineDot;
   final bool showStoryRing;
@@ -69,6 +137,7 @@ class UserAvatar extends StatelessWidget {
     required this.name,
     required this.seed,
     this.preferredHex,
+    this.photoUrl,
     this.size = 48,
     this.showOnlineDot = false,
     this.showStoryRing = false,
@@ -94,6 +163,17 @@ class UserAvatar extends StatelessWidget {
     final grad = AppColors.gradientForSeed(seed, preferredHex: preferredHex);
     final radius = isGroup ? size * 0.30 : size / 2;
 
+    final hasPhoto = !isGroup && photoUrl != null && photoUrl!.trim().isNotEmpty;
+    Widget monogram = Text(
+      _initials,
+      style: TextStyle(
+        color: Colors.white,
+        fontSize: size * 0.36,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.4,
+      ),
+    );
+
     Widget core = Container(
       width: size,
       height: size,
@@ -112,15 +192,18 @@ class UserAvatar extends StatelessWidget {
               color: Colors.white,
               size: size * 0.48,
             )
-          : Text(
-              _initials,
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: size * 0.36,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -0.4,
-              ),
-            ),
+          : hasPhoto
+              ? ClipRRect(
+                  borderRadius: BorderRadius.circular(radius),
+                  child: ProfilePhotoImage(
+                    photoData: photoUrl!,
+                    width: size,
+                    height: size,
+                    fit: BoxFit.cover,
+                    fallback: Center(child: monogram),
+                  ),
+                )
+              : monogram,
     );
 
     if (showStoryRing) {

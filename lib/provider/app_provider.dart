@@ -5,12 +5,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../config.dart';
 import '../models/models.dart';
 import '../service/api_service.dart';
+import '../service/firebase_auth_service.dart';
+import '../service/notification_service.dart';
 
 class AppProvider extends ChangeNotifier {
   static const String _kAccessToken = 'afterphive_access_token';
   static const String _kRefreshToken = 'afterphive_refresh_token';
   static const String _kCachedUser = 'afterphive_cached_user';
   static const String _kCustomApiUrl = 'afterphive_custom_api_url';
+  static const int dailyLikesMax = 10;
 
   final ApiService api = ApiService();
 
@@ -22,6 +25,7 @@ class AppProvider extends ChangeNotifier {
   List<UserProfile> _discoverFeed = [];
   bool _loadingFeed = false;
   String _selectedHobbyFilter = 'All';
+  int _dailyLikesRemaining = dailyLikesMax;
 
   List<UserProfile> _likesYou = [];
   List<MatchItem> _matches = [];
@@ -34,6 +38,7 @@ class AppProvider extends ChangeNotifier {
   bool get busy => _busy;
   UserProfile? get currentUser => _currentUser;
   bool get isAuthenticated => _currentUser != null;
+  bool get isGuest => _currentUser?.isGuest == true;
   bool get needsOnboarding =>
       _currentUser != null &&
       (!_currentUser!.onboardingCompleted || _currentUser!.hobbies.isEmpty);
@@ -42,6 +47,24 @@ class AppProvider extends ChangeNotifier {
   List<UserProfile> get discoverFeed => _discoverFeed;
   bool get loadingFeed => _loadingFeed;
   String get selectedHobbyFilter => _selectedHobbyFilter;
+  int get dailyLikesRemaining => _dailyLikesRemaining;
+  bool get hasLikesRemaining => _dailyLikesRemaining > 0;
+
+  /// Human-friendly countdown until the next 5:00 PM local "AfterPhive Drop".
+  String get resetCountdownText {
+    final now = DateTime.now();
+    var next5pm = DateTime(now.year, now.month, now.day, 17);
+    if (!now.isBefore(next5pm)) {
+      next5pm = next5pm.add(const Duration(days: 1));
+    }
+    final diff = next5pm.difference(now);
+    final hrs = diff.inHours;
+    final mins = diff.inMinutes.remainder(60);
+    if (hrs > 0) {
+      return '5:00 PM (in ${hrs}h ${mins}m)';
+    }
+    return '5:00 PM (in ${mins <= 0 ? 1 : mins}m)';
+  }
 
   List<UserProfile> get likesYou => _likesYou;
   List<MatchItem> get matches => _matches;
@@ -55,6 +78,13 @@ class AppProvider extends ChangeNotifier {
     _initializing = true;
     notifyListeners();
 
+    NotificationService.onNotificationReceived = () {
+      if (_currentUser != null) {
+        loadLikesYouAndMatches();
+        loadConversations();
+      }
+    };
+
     api.onTokensRefreshed = (access, refresh) async {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_kAccessToken, access);
@@ -67,7 +97,16 @@ class AppProvider extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       final savedUrl = prefs.getString(_kCustomApiUrl);
       if (savedUrl != null && savedUrl.trim().isNotEmpty) {
-        api.setBaseUrl(savedUrl);
+        final isStaleLocal = productionRenderUrl.isNotEmpty &&
+            (savedUrl.contains('127.0.0.1') ||
+                savedUrl.contains('localhost') ||
+                savedUrl.contains('10.0.2.2'));
+        if (isStaleLocal) {
+          await prefs.remove(_kCustomApiUrl);
+          api.setBaseUrl(defaultBaseUrl);
+        } else {
+          api.setBaseUrl(savedUrl);
+        }
       }
 
       final access = prefs.getString(_kAccessToken);
@@ -95,7 +134,11 @@ class AppProvider extends ChangeNotifier {
         }
       }
 
+      await _loadLocalDailyLikes();
       await _loadCatalogSilently();
+      if (_currentUser != null) {
+        NotificationService.connectForUser(api);
+      }
       if (_currentUser != null && !needsOnboarding) {
         await refreshAllData();
       }
@@ -124,6 +167,37 @@ class AppProvider extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// Current 5:00 PM -> next-day 5:00 PM local "AfterPhive Drop" cycle key.
+  String _afterPhiveCycleKey() {
+    final shifted = DateTime.now().subtract(const Duration(hours: 17));
+    final m = shifted.month.toString().padLeft(2, '0');
+    final d = shifted.day.toString().padLeft(2, '0');
+    return '${shifted.year}-$m-$d';
+  }
+
+  String _likesPrefKey(String userId) =>
+      'afterphive_5pm_likes_used_${userId}_${_afterPhiveCycleKey()}';
+
+  Future<void> _loadLocalDailyLikes() async {
+    final uid = _currentUser?.id;
+    if (uid == null || uid.isEmpty) {
+      _dailyLikesRemaining = dailyLikesMax;
+      return;
+    }
+    final prefs = await SharedPreferences.getInstance();
+    final used = prefs.getInt(_likesPrefKey(uid)) ?? 0;
+    _dailyLikesRemaining = (dailyLikesMax - used).clamp(0, dailyLikesMax);
+  }
+
+  Future<void> _saveLocalDailyLikesRemaining(int remaining) async {
+    final clamped = remaining.clamp(0, dailyLikesMax);
+    _dailyLikesRemaining = clamped;
+    final uid = _currentUser?.id;
+    if (uid == null || uid.isEmpty) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_likesPrefKey(uid), dailyLikesMax - clamped);
+  }
+
   Future<void> _persistAuthPayload(Map<String, dynamic> payload) async {
     final access = (payload['access_token'] ?? '').toString();
     final refresh = (payload['refresh_token'] ?? '').toString();
@@ -136,6 +210,8 @@ class AppProvider extends ChangeNotifier {
     await prefs.setString(_kAccessToken, access);
     await prefs.setString(_kRefreshToken, refresh);
     await _cacheUser(_currentUser!);
+    await _loadLocalDailyLikes();
+    NotificationService.connectForUser(api);
   }
 
   Future<void> _cacheUser(UserProfile user) async {
@@ -160,6 +236,9 @@ class AppProvider extends ChangeNotifier {
       );
       await _persistAuthPayload(res);
       await _loadCatalogSilently();
+      if (!needsOnboarding) {
+        await refreshAllData();
+      }
     } finally {
       _busy = false;
       notifyListeners();
@@ -192,6 +271,37 @@ class AppProvider extends ChangeNotifier {
       final res = await api.loginAsGuest(name: name);
       await _persistAuthPayload(res);
       await _loadCatalogSilently();
+      if (!needsOnboarding) {
+        await refreshAllData();
+      }
+    } finally {
+      _busy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> signInWithGoogle({String city = 'Bengaluru'}) async {
+    _busy = true;
+    notifyListeners();
+    try {
+      final fbResult = await FirebaseAuthService.signInWithGoogle();
+      if (fbResult == null) {
+        return false; // User cancelled picker
+      }
+      final res = await api.loginWithFirebase(
+        idToken: fbResult.idToken,
+        name: fbResult.displayName,
+        city: city,
+      );
+      await _persistAuthPayload(res);
+      await _loadCatalogSilently();
+      if (!needsOnboarding) {
+        await refreshAllData();
+      }
+      return true;
+    } catch (e) {
+      await FirebaseAuthService.signOutSafely();
+      rethrow;
     } finally {
       _busy = false;
       notifyListeners();
@@ -199,6 +309,8 @@ class AppProvider extends ChangeNotifier {
   }
 
   Future<void> logout() async {
+    await NotificationService.disconnect(api);
+    await FirebaseAuthService.signOutSafely();
     api.setTokens(accessToken: null, refreshToken: null);
     _currentUser = null;
     _discoverFeed = [];
@@ -207,6 +319,7 @@ class AppProvider extends ChangeNotifier {
     _myConversations = [];
     _publicGroups = [];
     _selectedHobbyFilter = 'All';
+    _dailyLikesRemaining = dailyLikesMax;
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_kAccessToken);
@@ -250,7 +363,15 @@ class AppProvider extends ChangeNotifier {
     _loadingFeed = true;
     notifyListeners();
     try {
-      _discoverFeed = await api.fetchDiscoverFeed(hobby: _selectedHobbyFilter);
+      await _loadLocalDailyLikes();
+      final feedRes =
+          await api.fetchDiscoverFeedWithQuota(hobby: _selectedHobbyFilter);
+      if (feedRes.dailyLikesRemaining != null) {
+        await _saveLocalDailyLikesRemaining(feedRes.dailyLikesRemaining!);
+      }
+      // Keep incoming invites separate in the dedicated Invites inbox (Hinge pattern)
+      // so swiping or passing in Discover never deducts the Invites counter.
+      _discoverFeed = feedRes.items.where((u) => !u.likedYou).toList();
     } catch (_) {
     } finally {
       _loadingFeed = false;
@@ -277,34 +398,80 @@ class AppProvider extends ChangeNotifier {
     String? note,
     String? hobbyFocus,
   }) async {
+    // Accepting an incoming invite (someone who already liked/invited you) is ALWAYS free!
+    // Only outgoing 'like'/'spark' swipes from the Discover deck use 1 of your 10 daily likes.
+    final isAcceptingInvite =
+        target.likedYou || _likesYou.any((u) => u.id == target.id);
+    final chargesDailyLike =
+        (action == 'like' || action == 'spark') && !isAcceptingInvite;
+
+    if (chargesDailyLike) {
+      await _loadLocalDailyLikes();
+      if (_dailyLikesRemaining <= 0) {
+        notifyListeners();
+        throw ApiException(
+          "You've used all 10 daily likes! 10 fresh likes drop at $resetCountdownText.",
+          statusCode: 429,
+        );
+      }
+    }
+
     // Optimistically remove from visible stack & likes-you
+    final prevFeed = _discoverFeed;
+    final prevLikesYou = _likesYou;
+    final prevRemaining = _dailyLikesRemaining;
+
     _discoverFeed = _discoverFeed.where((u) => u.id != target.id).toList();
     _likesYou = _likesYou.where((u) => u.id != target.id).toList();
+    if (chargesDailyLike) {
+      await _saveLocalDailyLikesRemaining(_dailyLikesRemaining - 1);
+    }
     notifyListeners();
 
-    final res = await api.sendSwipe(
-      targetUserId: target.id,
-      action: action,
-      note: note,
-      hobbyFocus: hobbyFocus,
-    );
+    try {
+      final res = await api.sendSwipe(
+        targetUserId: target.id,
+        action: action,
+        note: note,
+        hobbyFocus: hobbyFocus,
+      );
 
-    if (res.matched) {
-      await Future.wait([
-        loadLikesYouAndMatches(),
-        loadConversations(),
-      ]);
+      if (res.dailyLikesRemaining != null) {
+        await _saveLocalDailyLikesRemaining(res.dailyLikesRemaining!);
+        notifyListeners();
+      }
+
+      if (res.matched) {
+        await Future.wait([
+          loadLikesYouAndMatches(),
+          loadConversations(),
+        ]);
+      }
+      return res;
+    } catch (e) {
+      _discoverFeed = prevFeed;
+      _likesYou = prevLikesYou;
+      if (e is ApiException && e.statusCode == 429) {
+        await _saveLocalDailyLikesRemaining(0);
+      } else if (chargesDailyLike) {
+        await _saveLocalDailyLikesRemaining(prevRemaining);
+      }
+      notifyListeners();
+      rethrow;
     }
-    return res;
   }
 
   Future<bool> rewindLastPass() async {
     final restored = await api.rewindPass();
     if (restored != null) {
-      _discoverFeed = [
-        restored,
-        ..._discoverFeed.where((u) => u.id != restored.id),
-      ];
+      if (restored.likedYou) {
+        await loadLikesYouAndMatches();
+      } else {
+        _discoverFeed = [
+          restored,
+          ..._discoverFeed.where((u) => u.id != restored.id),
+        ];
+      }
       notifyListeners();
       return true;
     }
@@ -313,7 +480,27 @@ class AppProvider extends ChangeNotifier {
 
   Future<int> recyclePassedProfiles() async {
     final count = await api.resetPasses();
-    await loadDiscoverFeed();
+    await Future.wait([
+      loadDiscoverFeed(),
+      loadLikesYouAndMatches(),
+    ]);
+    return count;
+  }
+
+  Future<int> reloadDemoProfilesForTesting() async {
+    int count = 0;
+    try {
+      final data = await api.resetDemoProfiles();
+      count = (data['reset_count'] as num?)?.toInt() ?? 0;
+      if (data['daily_likes_remaining'] is num) {
+        await _saveLocalDailyLikesRemaining(
+          (data['daily_likes_remaining'] as num).toInt(),
+        );
+      }
+    } catch (_) {
+      count = await api.resetPasses();
+    }
+    await refreshAllData();
     return count;
   }
 

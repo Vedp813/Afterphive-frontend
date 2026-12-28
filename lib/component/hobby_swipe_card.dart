@@ -23,6 +23,7 @@ class HobbySwipeCard extends StatefulWidget {
   final UserProfile profile;
   final HobbyCatalog catalog;
   final bool isFrontCard;
+  final bool canLike;
   final SwipeCardController? controller;
   final ValueChanged<double>? onDragProgress;
   final VoidCallback onLike;
@@ -35,6 +36,7 @@ class HobbySwipeCard extends StatefulWidget {
     required this.profile,
     required this.catalog,
     required this.isFrontCard,
+    this.canLike = true,
     this.controller,
     this.onDragProgress,
     required this.onLike,
@@ -50,6 +52,7 @@ class HobbySwipeCard extends StatefulWidget {
 class _HobbySwipeCardState extends State<HobbySwipeCard>
     with SingleTickerProviderStateMixin {
   Offset _dragOffset = Offset.zero;
+  int _photoIndex = 0;
   late final AnimationController _flyCtrl;
   Animation<Offset>? _flyAnim;
 
@@ -71,6 +74,9 @@ class _HobbySwipeCardState extends State<HobbySwipeCard>
   @override
   void didUpdateWidget(covariant HobbySwipeCard oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.profile.id != widget.profile.id) {
+      _photoIndex = 0;
+    }
     if (oldWidget.controller != widget.controller ||
         oldWidget.isFrontCard != widget.isFrontCard) {
       _bindController();
@@ -96,6 +102,22 @@ class _HobbySwipeCardState extends State<HobbySwipeCard>
 
   Future<void> _triggerProgrammaticSwipe(String dir) async {
     if (_flyCtrl.isAnimating || !mounted) return;
+    if (dir == 'right' && !widget.canLike) {
+      if (_dragOffset != Offset.zero) {
+        _flyAnim = Tween<Offset>(
+          begin: _dragOffset,
+          end: Offset.zero,
+        ).animate(
+          CurvedAnimation(parent: _flyCtrl, curve: Curves.easeOutBack),
+        );
+        await _flyCtrl.forward(from: 0);
+      }
+      if (!mounted) return;
+      widget.onDragProgress?.call(0.0);
+      widget.onLike();
+      return;
+    }
+
     final targetX = dir == 'right' ? 440.0 : -440.0;
     _flyAnim = Tween<Offset>(
       begin: _dragOffset,
@@ -198,168 +220,8 @@ class _HobbySwipeCardState extends State<HobbySwipeCard>
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // 1. Editorial Hero Header (Tappable to open full profile detail sheet)
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: widget.isFrontCard ? widget.onTapCard : null,
-                    child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.fromLTRB(20, 18, 18, 18),
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: headerGrad,
-                        ),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 5,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: Colors.black.withValues(alpha: 0.20),
-                                  borderRadius: BorderRadius.circular(100),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Container(
-                                      width: 7,
-                                      height: 7,
-                                      decoration: const BoxDecoration(
-                                        color: Color(0xFF4ADE80),
-                                        shape: BoxShape.circle,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    const Text(
-                                      'Active after 5 PM',
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 11,
-                                  vertical: 5,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(100),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const Icon(
-                                      Icons.bolt_rounded,
-                                      size: 14,
-                                      color: AppColors.matchGreen,
-                                    ),
-                                    const SizedBox(width: 2),
-                                    Text(
-                                      '${p.matchScore}% Match',
-                                      style: const TextStyle(
-                                        color: AppColors.matchGreen,
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w800,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 16),
-                          Row(
-                            children: [
-                              Container(
-                                width: 56,
-                                height: 56,
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withValues(alpha: 0.22),
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: Colors.white,
-                                    width: 2,
-                                  ),
-                                ),
-                                alignment: Alignment.center,
-                                child: Text(
-                                  _initialsFor(p.name),
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      p.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 24,
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: -0.5,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 3),
-                                    Row(
-                                      children: [
-                                        Icon(
-                                          Icons.location_on_rounded,
-                                          size: 14,
-                                          color: Colors.white
-                                              .withValues(alpha: 0.9),
-                                        ),
-                                        const SizedBox(width: 4),
-                                        Expanded(
-                                          child: Text(
-                                            p.city,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              color: Colors.white
-                                                  .withValues(alpha: 0.92),
-                                              fontSize: 13.5,
-                                              fontWeight: FontWeight.w500,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              Icon(
-                                Icons.info_outline_rounded,
-                                color: Colors.white.withValues(alpha: 0.85),
-                                size: 20,
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
+                  // 1. Editorial Hero Header: Photo Banner when 1-2 photos exist, Gradient Monogram Fallback when 0 photos!
+                  _buildCardHeroHeader(p, headerGrad),
 
                   // 2. Clean Vitals Strip
                   Container(
@@ -659,6 +521,314 @@ class _HobbySwipeCardState extends State<HobbySwipeCard>
           ..rotateZ(angle),
         child: solidCard,
       ),
+    );
+  }
+
+  Widget _buildCardHeroHeader(UserProfile p, List<Color> headerGrad) {
+    final locationSubtitle = p.distanceLabel.isNotEmpty
+        ? '${p.city} · ${p.distanceLabel}'
+        : p.city;
+
+    if (p.photos.isNotEmpty) {
+      final safeIdx = _photoIndex.clamp(0, p.photos.length - 1);
+      final currentPhoto = p.photos[safeIdx];
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapUp: (details) {
+          if (!widget.isFrontCard) return;
+          if (p.photos.length > 1) {
+            final box = context.findRenderObject() as RenderBox?;
+            final width = box?.size.width ?? 320;
+            final localX = details.localPosition.dx;
+            if (localX < width * 0.38 && safeIdx > 0) {
+              HapticFeedback.selectionClick();
+              setState(() => _photoIndex = safeIdx - 1);
+              return;
+            } else if (localX > width * 0.62 && safeIdx < p.photos.length - 1) {
+              HapticFeedback.selectionClick();
+              setState(() => _photoIndex = safeIdx + 1);
+              return;
+            }
+          }
+          widget.onTapCard?.call();
+        },
+        child: SizedBox(
+          width: double.infinity,
+          height: 210,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              ProfilePhotoImage(
+                photoData: currentPhoto,
+                fit: BoxFit.cover,
+                fallback: Container(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: headerGrad,
+                    ),
+                  ),
+                ),
+              ),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.black.withValues(alpha: 0.35),
+                      Colors.transparent,
+                      Colors.black.withValues(alpha: 0.78),
+                    ],
+                    stops: const [0.0, 0.42, 1.0],
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 12, 16, 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (p.photos.length > 1) ...[
+                      Row(
+                        children: List.generate(p.photos.length, (i) {
+                          return Expanded(
+                            child: Container(
+                              height: 3,
+                              margin: EdgeInsets.only(
+                                right: i == p.photos.length - 1 ? 0 : 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: i == safeIdx
+                                    ? Colors.white
+                                    : Colors.white.withValues(alpha: 0.38),
+                                borderRadius: BorderRadius.circular(2),
+                              ),
+                            ),
+                          );
+                        }),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                    _buildTopHeaderPills(p),
+                    const Spacer(),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                p.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 24,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.5,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Row(
+                                children: [
+                                  Icon(
+                                    Icons.location_on_rounded,
+                                    size: 14,
+                                    color: Colors.white.withValues(alpha: 0.92),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Expanded(
+                                    child: Text(
+                                      locationSubtitle,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: Colors.white
+                                            .withValues(alpha: 0.94),
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        GestureDetector(
+                          onTap: widget.isFrontCard ? widget.onTapCard : null,
+                          child: Icon(
+                            Icons.info_outline_rounded,
+                            color: Colors.white.withValues(alpha: 0.9),
+                            size: 21,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: widget.isFrontCard ? widget.onTapCard : null,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(20, 18, 18, 18),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: headerGrad,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _buildTopHeaderPills(p),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Container(
+                  width: 56,
+                  height: 56,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.22),
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: 2),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    _initialsFor(p.name),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        p.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 24,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.5,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.location_on_rounded,
+                            size: 14,
+                            color: Colors.white.withValues(alpha: 0.9),
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              locationSubtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.92),
+                                fontSize: 13.2,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(
+                  Icons.info_outline_rounded,
+                  color: Colors.white.withValues(alpha: 0.85),
+                  size: 20,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTopHeaderPills(UserProfile p) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.25),
+            borderRadius: BorderRadius.circular(100),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 7,
+                height: 7,
+                decoration: const BoxDecoration(
+                  color: Color(0xFF4ADE80),
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 6),
+              const Text(
+                'Active after 5 PM',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(100),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.bolt_rounded,
+                size: 14,
+                color: AppColors.matchGreen,
+              ),
+              const SizedBox(width: 2),
+              Text(
+                '${p.matchScore}% Match',
+                style: const TextStyle(
+                  color: AppColors.matchGreen,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 

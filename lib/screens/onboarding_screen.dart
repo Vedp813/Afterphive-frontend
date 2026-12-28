@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../component/city_picker_sheet.dart';
 import '../component/fun_widgets.dart';
+import '../component/photo_picker_strip.dart';
 import '../models/models.dart';
 import '../provider/app_provider.dart';
 import '../service/api_service.dart';
@@ -27,6 +29,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   String _skillLevel = 'Casual / Just for Fun';
   final Set<String> _selectedAvailability = {'Weekday Evenings (5–9 PM)'};
   String _avatarColor = '#FF6B4A';
+  List<String> _photos = [];
 
   @override
   void initState() {
@@ -48,6 +51,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       if (AppColors.avatarPaletteHex.contains(user.avatarColor)) {
         _avatarColor = user.avatarColor;
       }
+      _photos = [...user.photos];
     }
   }
 
@@ -90,6 +94,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             : _cityCtrl.text.trim(),
         'bio': _bioCtrl.text.trim(),
         'hobbies': _selectedHobbies.toList(),
+        'photos': _photos,
         'skill_level': _skillLevel,
         'availability': _selectedAvailability.isEmpty
             ? ['Weekday Evenings (5–9 PM)']
@@ -342,6 +347,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               name: _nameCtrl.text.isEmpty ? 'You' : _nameCtrl.text,
               seed: _nameCtrl.text,
               preferredHex: _avatarColor,
+              photoUrl: _photos.isNotEmpty ? _photos.first : null,
               size: 64,
             ),
             const SizedBox(width: 16),
@@ -396,6 +402,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           ],
         ),
 
+        const SizedBox(height: 18),
+        PhotoPickerStrip(
+          photos: _photos,
+          onChanged: (next) => setState(() => _photos = next),
+        ),
         const SizedBox(height: 22),
 
         const Text(
@@ -417,8 +428,22 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         const SizedBox(height: 6),
         TextField(
           controller: _cityCtrl,
-          decoration:
-              const InputDecoration(hintText: 'e.g. Bengaluru · Indiranagar'),
+          decoration: InputDecoration(
+            hintText: 'e.g. Bengaluru · Indiranagar',
+            suffixIcon: TextButton.icon(
+              onPressed: () async {
+                final picked = await showCityPickerSheet(
+                  context,
+                  currentCity: _cityCtrl.text,
+                );
+                if (picked != null && picked.trim().isNotEmpty && mounted) {
+                  setState(() => _cityCtrl.text = picked.trim());
+                }
+              },
+              icon: const Icon(Icons.public_rounded, size: 16),
+              label: const Text('Browse'),
+            ),
+          ),
         ),
 
         const SizedBox(height: 16),
