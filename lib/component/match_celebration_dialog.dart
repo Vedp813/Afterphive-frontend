@@ -20,6 +20,7 @@ class MatchCelebrationDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
     final primaryHobby = sharedHobbies.isNotEmpty
         ? sharedHobbies.first
         : (partner.hobbies.isNotEmpty ? partner.hobbies.first : 'a session');
@@ -27,24 +28,24 @@ class MatchCelebrationDialog extends StatelessWidget {
 
     final icebreakers = [
       'Hey $firstName! Down for $primaryHobby after 6 PM this week?',
-      'Where do you usually go for $primaryHobby?',
-      'Free this evening for a quick game or walk?',
+      'Where do you usually play $primaryHobby?',
+      'Free tonight for a quick game or walk?',
     ];
 
     return Dialog(
-      backgroundColor: AppColors.surface,
+      backgroundColor: palette.card,
       surfaceTintColor: Colors.transparent,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 22, vertical: 24),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(22, 26, 22, 22),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(22, 24, 22, 20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
               decoration: BoxDecoration(
-                color: AppColors.matchGreenSoft,
+                color: palette.emeraldSoft,
                 borderRadius: BorderRadius.circular(100),
               ),
               child: const Text(
@@ -56,9 +57,8 @@ class MatchCelebrationDialog extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 16),
 
-            // Clean Overlapping Portraits
             SizedBox(
               height: 74,
               child: Stack(
@@ -70,6 +70,7 @@ class MatchCelebrationDialog extends StatelessWidget {
                       name: me.name,
                       seed: me.id + me.name,
                       preferredHex: me.avatarColor,
+                      photoUrl: me.primaryPhoto,
                       size: 68,
                     ),
                   ),
@@ -77,14 +78,15 @@ class MatchCelebrationDialog extends StatelessWidget {
                     offset: const Offset(26, 0),
                     child: Container(
                       padding: const EdgeInsets.all(3),
-                      decoration: const BoxDecoration(
-                        color: AppColors.surface,
+                      decoration: BoxDecoration(
+                        color: palette.card,
                         shape: BoxShape.circle,
                       ),
                       child: UserAvatar(
                         name: partner.name,
                         seed: partner.id + partner.name,
                         preferredHex: partner.avatarColor,
+                        photoUrl: partner.primaryPhoto,
                         size: 68,
                       ),
                     ),
@@ -97,10 +99,10 @@ class MatchCelebrationDialog extends StatelessWidget {
             Text(
               'You & ${partner.name} matched!',
               textAlign: TextAlign.center,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 20,
                 fontWeight: FontWeight.w800,
-                color: AppColors.textPrimary,
+                color: palette.textPrimary,
                 letterSpacing: -0.4,
               ),
             ),
@@ -109,22 +111,23 @@ class MatchCelebrationDialog extends StatelessWidget {
               alignment: WrapAlignment.center,
               spacing: 6,
               runSpacing: 6,
-              children: (sharedHobbies.isNotEmpty
-                      ? sharedHobbies
-                      : [primaryHobby])
-                  .map((h) => HobbyPill(label: h, isShared: true, compact: true))
-                  .toList(),
+              children:
+                  (sharedHobbies.isNotEmpty ? sharedHobbies : [primaryHobby])
+                      .map(
+                        (h) => HobbyPill(label: h, isShared: true, compact: true),
+                      )
+                      .toList(),
             ),
 
-            const SizedBox(height: 20),
-            const Align(
+            const SizedBox(height: 18),
+            Align(
               alignment: Alignment.centerLeft,
               child: Text(
-                'Send a quick icebreaker',
+                'Send a 1-tap icebreaker',
                 style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.textSecondary,
+                  color: palette.textSecondary,
                 ),
               ),
             ),
@@ -138,35 +141,38 @@ class MatchCelebrationDialog extends StatelessWidget {
                     Navigator.of(context).pop();
                     onOpenChat(msg);
                   },
-                  child: Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 12,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.surfaceSubtle,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            msg,
-                            style: const TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w500,
-                              color: AppColors.textPrimary,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        color: palette.subtle,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              msg,
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w500,
+                                color: palette.textPrimary,
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        const Icon(
-                          Icons.send_rounded,
-                          size: 16,
-                          color: AppColors.brand,
-                        ),
-                      ],
+                          const SizedBox(width: 8),
+                          const Icon(
+                            Icons.send_rounded,
+                            size: 16,
+                            color: AppColors.brand,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -174,29 +180,30 @@ class MatchCelebrationDialog extends StatelessWidget {
             ),
 
             const SizedBox(height: 10),
-            Row(
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              alignment: WrapAlignment.center,
               children: [
-                Expanded(
-                  child: TextButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text(
-                      'Keep Browsing',
-                      style: TextStyle(
-                        color: AppColors.textSecondary,
-                        fontWeight: FontWeight.w600,
-                      ),
+                TextButton(
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(128, 48),
+                  ),
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: Text(
+                    'Keep Browsing',
+                    style: TextStyle(
+                      color: palette.textSecondary,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: ElevatedButton(
-                    onPressed: () {
-                      Navigator.of(context).pop();
-                      onOpenChat(null);
-                    },
-                    child: Text('Message $firstName'),
-                  ),
+                ElevatedButton(
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    onOpenChat(null);
+                  },
+                  child: Text('Message $firstName'),
                 ),
               ],
             ),

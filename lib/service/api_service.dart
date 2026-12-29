@@ -7,8 +7,13 @@ import '../models/models.dart';
 class ApiException implements Exception {
   final String message;
   final int statusCode;
+  final bool isOffline;
 
-  const ApiException(this.message, {this.statusCode = 0});
+  const ApiException(
+    this.message, {
+    this.statusCode = 0,
+    this.isOffline = false,
+  });
 
   @override
   String toString() => message;
@@ -37,7 +42,7 @@ class ApiService {
   String get baseUrl => _baseUrl;
   String? get accessToken => _accessToken;
 
-  /// Silently pings `/health` to wake Render free-tier containers while the user types on AuthScreen.
+  /// Silently pings `/health` in the background without blocking UI rendering.
   Future<void> warmUpServer() async {
     try {
       var root = _baseUrl;
@@ -46,7 +51,7 @@ class ApiService {
       }
       await http
           .get(Uri.parse('$root/health'))
-          .timeout(const Duration(seconds: 30));
+          .timeout(const Duration(seconds: 25));
     } catch (_) {}
   }
 
@@ -76,14 +81,27 @@ class ApiService {
     return map;
   }
 
+  /// Strips any internal hostnames or URLs from error strings so production UI never leaks server details.
+  static String _sanitizeUserMessage(String raw) {
+    if (raw.contains('onrender.com') ||
+        raw.contains('Server Settings') ||
+        raw.contains('http://') ||
+        raw.contains('https://')) {
+      return 'Connection interrupted. Please check your internet and try again.';
+    }
+    return raw;
+  }
+
   Future<Map<String, dynamic>> _request(
     String method,
     String path, {
     Map<String, dynamic>? body,
     bool auth = true,
     bool allowRetry = true,
+    Duration? timeoutOverride,
   }) async {
     final uri = Uri.parse('$_baseUrl$path');
+    final timeout = timeoutOverride ?? apiTimeout;
     late http.Response resp;
 
     try {
@@ -91,7 +109,7 @@ class ApiService {
         case 'GET':
           resp = await http
               .get(uri, headers: _headers(auth: auth))
-              .timeout(apiTimeout);
+              .timeout(timeout);
           break;
         case 'POST':
           resp = await http
@@ -100,7 +118,7 @@ class ApiService {
                 headers: _headers(auth: auth),
                 body: jsonEncode(body ?? <String, dynamic>{}),
               )
-              .timeout(apiTimeout);
+              .timeout(timeout);
           break;
         case 'PATCH':
           resp = await http
@@ -109,14 +127,20 @@ class ApiService {
                 headers: _headers(auth: auth),
                 body: jsonEncode(body ?? <String, dynamic>{}),
               )
-              .timeout(apiTimeout);
+              .timeout(timeout);
+          break;
+        case 'DELETE':
+          resp = await http
+              .delete(uri, headers: _headers(auth: auth))
+              .timeout(timeout);
           break;
         default:
-          throw const ApiException('Unsupported HTTP method');
+          throw const ApiException('Unsupported action');
       }
-    } catch (e) {
-      throw ApiException(
-        'Cannot reach AfterPhive server ($_baseUrl). Make sure the backend is running or check Server Settings.',
+    } catch (_) {
+      throw const ApiException(
+        'You appear to be offline. Check your connection and try again.',
+        isOffline: true,
       );
     }
 
@@ -124,14 +148,14 @@ class ApiService {
             resp.statusCode == 503 ||
             resp.statusCode == 504) &&
         allowRetry) {
-      // Render free-tier containers can briefly return 502/503 while waking up; retry once smoothly.
-      await Future<void>.delayed(const Duration(seconds: 2));
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
       return _request(
         method,
         path,
         body: body,
         auth: auth,
         allowRetry: false,
+        timeoutOverride: timeoutOverride,
       );
     }
 
@@ -148,6 +172,7 @@ class ApiService {
           body: body,
           auth: auth,
           allowRetry: false,
+          timeoutOverride: timeoutOverride,
         );
       }
     }
@@ -166,14 +191,22 @@ class ApiService {
       return decoded;
     }
 
-    String errMsg = 'Request failed (${resp.statusCode})';
+    if (resp.statusCode >= 502 && resp.statusCode <= 504) {
+      throw ApiException(
+        'AfterPhive is reconnecting — please try again in a moment.',
+        statusCode: resp.statusCode,
+        isOffline: true,
+      );
+    }
+
+    String errMsg = 'Something went wrong. Please try again.';
     final detail = decoded['detail'];
     if (detail is String && detail.isNotEmpty) {
-      errMsg = detail;
+      errMsg = _sanitizeUserMessage(detail);
     } else if (detail is List && detail.isNotEmpty) {
       final first = detail.first;
       if (first is Map && first['msg'] != null) {
-        errMsg = first['msg'].toString();
+        errMsg = _sanitizeUserMessage(first['msg'].toString());
       }
     }
     throw ApiException(errMsg, statusCode: resp.statusCode);
@@ -188,7 +221,7 @@ class ApiService {
             headers: _headers(auth: false),
             body: jsonEncode({'refresh_token': _refreshToken}),
           )
-          .timeout(const Duration(seconds: 15));
+          .timeout(const Duration(seconds: 12));
       if (resp.statusCode == 200) {
         final data = jsonDecode(resp.body) as Map<String, dynamic>;
         final newAccess = (data['access_token'] ?? '').toString();
@@ -204,7 +237,7 @@ class ApiService {
     return false;
   }
 
-  // ---------------- Auth ----------------
+  // ---------------- Auth & Account Lifecycle ----------------
 
   Future<Map<String, dynamic>> register({
     required String email,
@@ -242,12 +275,16 @@ class ApiService {
     );
   }
 
-  Future<Map<String, dynamic>> loginAsGuest({String? name}) {
+  Future<Map<String, dynamic>> loginAsGuest({
+    String? name,
+    String city = 'Bengaluru',
+  }) {
     return _request(
       'POST',
       '/auth/guest',
       auth: false,
       body: {
+        'city': city.trim(),
         if (name != null && name.trim().isNotEmpty) 'name': name.trim(),
       },
     );
@@ -271,12 +308,46 @@ class ApiService {
     );
   }
 
-  Future<UserProfile> getMe() async {
-    final data = await _request('GET', '/auth/me');
+  Future<Map<String, dynamic>> requestPasswordReset(String email) {
+    return _request(
+      'POST',
+      '/auth/forgot-password',
+      auth: false,
+      body: {'email': email.trim()},
+    );
+  }
+
+  Future<Map<String, dynamic>> confirmPasswordReset({
+    required String email,
+    required String code,
+    required String newPassword,
+  }) {
+    return _request(
+      'POST',
+      '/auth/reset-password',
+      auth: false,
+      body: {
+        'email': email.trim(),
+        'code': code.trim(),
+        'new_password': newPassword,
+      },
+    );
+  }
+
+  Future<void> deleteMyAccount() async {
+    await _request('DELETE', '/auth/account');
+  }
+
+  Future<UserProfile> getMe({Duration? timeoutOverride}) async {
+    final data = await _request(
+      'GET',
+      '/auth/me',
+      timeoutOverride: timeoutOverride,
+    );
     return UserProfile.fromJson(data);
   }
 
-  // ---------------- Hobbies & Profile ----------------
+  // ---------------- Hobbies, Cities & Profile ----------------
 
   Future<HobbyCatalog> fetchHobbyCatalog() async {
     final data = await _request('GET', '/hobbies', auth: false);
@@ -312,6 +383,29 @@ class ApiService {
     return UserProfile.fromJson(data);
   }
 
+  Future<UserProfile> setFreeTonightFlare({
+    required bool active,
+    String? activity,
+    String? note,
+  }) async {
+    final data = await _request(
+      'POST',
+      '/profile/free-tonight',
+      body: {
+        'active': active,
+        if (activity != null && activity.trim().isNotEmpty)
+          'activity': activity.trim(),
+        if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+      },
+    );
+    return UserProfile.fromJson(data);
+  }
+
+  Future<UserProfile> fetchUserProfile(String userId) async {
+    final data = await _request('GET', '/profile/$userId');
+    return UserProfile.fromJson(data);
+  }
+
   Future<void> registerFcmToken(String token, {String platform = 'mobile'}) async {
     try {
       await _request(
@@ -332,7 +426,7 @@ class ApiService {
     } catch (_) {}
   }
 
-  // ---------------- Discover & Swipes ----------------
+  // ---------------- Discover, Beacons & Swipes ----------------
 
   Future<DiscoverFeedResult> fetchDiscoverFeedWithQuota({String? hobby}) async {
     var path = '/discover/feed?limit=40';
@@ -343,9 +437,9 @@ class ApiService {
     return DiscoverFeedResult.fromJson(data);
   }
 
-  Future<List<UserProfile>> fetchDiscoverFeed({String? hobby}) async {
-    final res = await fetchDiscoverFeedWithQuota(hobby: hobby);
-    return res.items;
+  Future<TonightFeedResult> fetchTonightBeacons() async {
+    final data = await _request('GET', '/discover/tonight');
+    return TonightFeedResult.fromJson(data);
   }
 
   Future<SwipeResult> sendSwipe({
@@ -404,7 +498,7 @@ class ApiService {
         .toList();
   }
 
-  // ---------------- Groups & Chats ----------------
+  // ---------------- Groups, Invites & Chats ----------------
 
   Future<List<ConversationItem>> fetchMyConversations({String? kind}) async {
     var path = '/chats';
@@ -421,6 +515,12 @@ class ApiService {
   Future<ConversationItem> fetchConversationDetail(String conversationId) async {
     final data = await _request('GET', '/chats/$conversationId');
     return ConversationItem.fromJson(data);
+  }
+
+  Future<void> markConversationRead(String conversationId) async {
+    try {
+      await _request('POST', '/chats/$conversationId/read');
+    } catch (_) {}
   }
 
   Future<ConversationItem> startDirectChat(String targetUserId) async {
@@ -456,7 +556,10 @@ class ApiService {
     required String hobby,
     required String city,
     required String description,
-    required String nextSessionText,
+    String nextSessionText = '',
+    String? startsAt,
+    String recurrenceRule = '',
+    String venueName = '',
     required bool isPublic,
     int maxMembers = 20,
     List<String> memberIds = const [],
@@ -470,12 +573,41 @@ class ApiService {
         'city': city,
         'description': description,
         'next_session_text': nextSessionText,
+        if (startsAt != null && startsAt.isNotEmpty) 'starts_at': startsAt,
+        'recurrence_rule': recurrenceRule,
+        'venue_name': venueName,
         'is_public': isPublic,
         'max_members': maxMembers,
         'member_ids': memberIds,
       },
     );
     return ConversationItem.fromJson(data);
+  }
+
+  Future<List<GroupInviteItem>> fetchPendingGroupInvites() async {
+    final data = await _request('GET', '/groups/invites/pending');
+    return (data['items'] as List<dynamic>? ?? [])
+        .whereType<Map<String, dynamic>>()
+        .map(GroupInviteItem.fromJson)
+        .toList();
+  }
+
+  Future<ConversationItem?> respondToGroupInvite(
+    String inviteId, {
+    required bool accept,
+  }) async {
+    final data = await _request(
+      'POST',
+      '/groups/invites/$inviteId/respond',
+      body: {'accept': accept},
+    );
+    if (data['accepted'] == true &&
+        data['conversation'] is Map<String, dynamic>) {
+      return ConversationItem.fromJson(
+        data['conversation'] as Map<String, dynamic>,
+      );
+    }
+    return null;
   }
 
   Future<ConversationItem> joinGroup(String groupId) async {
@@ -509,14 +641,17 @@ class ApiService {
 
   Future<ChatMessage> sendTextMessage(
     String conversationId,
-    String text,
-  ) async {
+    String text, {
+    String? clientMessageId,
+  }) async {
     final data = await _request(
       'POST',
       '/chats/$conversationId/messages',
       body: {
         'message_type': 'text',
         'text': text,
+        if (clientMessageId != null && clientMessageId.isNotEmpty)
+          'client_message_id': clientMessageId,
       },
     );
     return ChatMessage.fromJson(data);
@@ -527,19 +662,26 @@ class ApiService {
     required String hobby,
     required String title,
     required String whenText,
+    String? startsAt,
     required String locationText,
+    String skillTag = '',
     int? maxSpots,
+    String? clientMessageId,
   }) async {
     final data = await _request(
       'POST',
       '/chats/$conversationId/messages',
       body: {
         'message_type': 'plan',
+        if (clientMessageId != null && clientMessageId.isNotEmpty)
+          'client_message_id': clientMessageId,
         'plan': {
           'hobby': hobby,
           'title': title,
           'when_text': whenText,
+          if (startsAt != null && startsAt.isNotEmpty) 'starts_at': startsAt,
           'location_text': locationText,
+          if (skillTag.trim().isNotEmpty) 'skill_tag': skillTag.trim(),
           if (maxSpots != null && maxSpots >= 2) 'max_spots': maxSpots,
         },
       },
@@ -570,7 +712,25 @@ class ApiService {
     return ChatMessage.fromJson(data);
   }
 
-  // ---------------- Safety ----------------
+  Future<Map<String, dynamic>> rsvpByShortCode(String shortCode) async {
+    return _request('POST', '/plans/$shortCode/rsvp');
+  }
+
+  Future<ChatMessage> vouchPlanAttendance({
+    required String conversationId,
+    required String messageId,
+    required List<String> attendedUserIds,
+  }) async {
+    final data = await _request(
+      'POST',
+      '/chats/$conversationId/messages/$messageId/vouch',
+      body: {'attended_user_ids': attendedUserIds},
+    );
+    final msgMap = (data['message'] as Map<String, dynamic>? ?? data);
+    return ChatMessage.fromJson(msgMap);
+  }
+
+  // ---------------- UGC Safety & Moderation ----------------
 
   Future<void> blockUser(String targetUserId, {String? reason}) async {
     await _request(
@@ -588,11 +748,33 @@ class ApiService {
     required String reason,
     String details = '',
   }) async {
+    await reportContent(
+      targetType: 'user',
+      targetId: targetUserId,
+      targetUserId: targetUserId,
+      reason: reason,
+      details: details,
+    );
+  }
+
+  Future<void> reportContent({
+    required String targetType,
+    required String targetId,
+    String? targetUserId,
+    String? conversationId,
+    required String reason,
+    String details = '',
+  }) async {
     await _request(
       'POST',
       '/safety/report',
       body: {
-        'target_user_id': targetUserId,
+        'target_type': targetType,
+        'target_id': targetId,
+        if (targetUserId != null && targetUserId.isNotEmpty)
+          'target_user_id': targetUserId,
+        if (conversationId != null && conversationId.isNotEmpty)
+          'conversation_id': conversationId,
         'reason': reason,
         'details': details,
       },

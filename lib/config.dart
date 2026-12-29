@@ -45,5 +45,17 @@ String wsRootFromApiBase(String apiBase) {
   return trimmed;
 }
 
+/// Public share base URL for viral 'Fill the Court' Game Pass links (`/plan/<short_code>`).
+String get publicShareBaseUrl {
+  const envShare = String.fromEnvironment('PUBLIC_SHARE_BASE_URL', defaultValue: '');
+  if (envShare.isNotEmpty) return envShare;
+  var root = defaultBaseUrl.trim();
+  if (root.endsWith('/')) root = root.substring(0, root.length - 1);
+  if (root.endsWith('/api/v1')) {
+    root = root.substring(0, root.length - '/api/v1'.length);
+  }
+  return root;
+}
+
 /// Generous timeout so Render free-tier cold wakes (~20-25s after idle) succeed smoothly.
 const Duration apiTimeout = Duration(seconds: 45);

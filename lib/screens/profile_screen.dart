@@ -52,7 +52,7 @@ class ProfileScreen extends StatelessWidget {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Match location updated to ${selected.trim()} — showing nearby buddies first!',
+              'Match location updated to ${selected.trim()} — showing nearby players first!',
             ),
           ),
         );
@@ -67,59 +67,118 @@ class ProfileScreen extends StatelessWidget {
   }
 
   void _openQuickPhotoSheet(BuildContext context, AppProvider provider) {
+    final palette = AppPalette.of(context);
     final initial = [...(provider.currentUser?.photos ?? <String>[])];
     List<String> working = initial;
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: AppColors.surface,
+      useSafeArea: true,
+      backgroundColor: palette.card,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheetState) => Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: AppColors.border,
-                  borderRadius: BorderRadius.circular(2),
+        builder: (ctx, setSheetState) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: palette.border,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 16),
-              PhotoPickerStrip(
-                photos: working,
-                onChanged: (next) => setSheetState(() => working = next),
-              ),
-              const SizedBox(height: 18),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: () async {
-                    Navigator.pop(ctx);
-                    await provider.updateMyProfile({'photos': working});
-                  },
-                  child: const Text('Save Photos'),
+                const SizedBox(height: 16),
+                PhotoPickerStrip(
+                  photos: working,
+                  onChanged: (next) => setSheetState(() => working = next),
                 ),
-              ),
-            ],
+                const SizedBox(height: 18),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: () async {
+                      Navigator.pop(ctx);
+                      await provider.updateMyProfile({'photos': working});
+                    },
+                    child: const Text('Save Photos'),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
+  Future<void> _confirmDeleteAccount(
+    BuildContext context,
+    AppProvider provider,
+  ) async {
+    final palette = AppPalette.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: palette.card,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Text(
+          'Delete Account?',
+          style: TextStyle(
+            fontWeight: FontWeight.w800,
+            color: palette.textPrimary,
+          ),
+        ),
+        content: Text(
+          'This permanently deletes your AfterPhive profile, hobbies, swipes, and 1-on-1 chats. This action cannot be undone.',
+          style: TextStyle(fontSize: 14, color: palette.textSecondary),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(
+              'Cancel',
+              style: TextStyle(color: palette.textSecondary),
+            ),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete Permanently'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true && context.mounted) {
+      try {
+        await provider.deleteAccount();
+      } catch (e) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(e.toString())),
+          );
+        }
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<AppProvider>();
+    final palette = AppPalette.of(context);
     final me = provider.currentUser;
     if (me == null) return const SizedBox.shrink();
 
     final groupCount =
         provider.myConversations.where((c) => c.isGroup).length;
+    final themeIdx = provider.themeMode == ThemeMode.light
+        ? 0
+        : (provider.themeMode == ThemeMode.dark ? 1 : 2);
 
     return SafeArea(
       bottom: false,
@@ -129,47 +188,56 @@ class ProfileScreen extends StatelessWidget {
           // Top Header Row: "Profile" + Inline "Edit" button for Profile info
           Row(
             children: [
-              const Expanded(
+              Expanded(
                 child: Text(
                   'Profile',
                   style: TextStyle(
                     fontSize: 26,
                     fontWeight: FontWeight.w800,
                     letterSpacing: -0.7,
+                    color: palette.textPrimary,
                   ),
                 ),
               ),
-              InkWell(
-                borderRadius: BorderRadius.circular(100),
-                onTap: () => _openEditProfile(context),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 13,
-                    vertical: 7,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(100),
-                    border: Border.all(color: AppColors.hairline),
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.edit_outlined,
-                        size: 15,
-                        color: AppColors.textPrimary,
+              Semantics(
+                button: true,
+                label: 'Edit profile details',
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(100),
+                  onTap: () => _openEditProfile(context),
+                  child: ConstrainedBox(
+                    constraints:
+                        const BoxConstraints(minHeight: 48, minWidth: 76),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
                       ),
-                      SizedBox(width: 5),
-                      Text(
-                        'Edit',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.textPrimary,
-                        ),
+                      decoration: BoxDecoration(
+                        color: palette.card,
+                        borderRadius: BorderRadius.circular(100),
+                        border: Border.all(color: palette.hairline),
                       ),
-                    ],
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.edit_outlined,
+                            size: 16,
+                            color: palette.textPrimary,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            'Edit',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: palette.textPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -181,56 +249,57 @@ class ProfileScreen extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: AppColors.brandSoft,
+                color: palette.brandSoft,
                 borderRadius: BorderRadius.circular(18),
                 border: Border.all(
-                  color: AppColors.brand.withValues(alpha: 0.3),
+                  color: AppColors.brand.withValues(alpha: 0.35),
                 ),
               ),
-              child: Row(
+              child: Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  const Icon(
-                    Icons.verified_user_outlined,
-                    color: AppColors.brand,
-                  ),
-                  const SizedBox(width: 12),
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Browsing as Guest',
-                          style: TextStyle(
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        SizedBox(height: 2),
-                        Text(
-                          'Sign in with Google or Email to unlock matching & chats while keeping your hobbies.',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 10,
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.verified_user_outlined,
+                        color: AppColors.brand,
                       ),
-                    ),
-                    onPressed: () => showGuestUpgradeSheet(
-                      context,
-                      actionLabel: 'save your profile & match',
-                    ),
-                    child: const Text(
-                      'Sign In',
-                      style: TextStyle(fontSize: 13),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Browsing as Guest',
+                              style: TextStyle(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w800,
+                                color: palette.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Sign in with Google or Email to unlock matching & squads while keeping your hobbies.',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: palette.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: () => showGuestUpgradeSheet(
+                        context,
+                        actionLabel: 'save your profile & match',
+                      ),
+                      child: const Text('Save Account / Sign In'),
                     ),
                   ),
                 ],
@@ -239,56 +308,59 @@ class ProfileScreen extends StatelessWidget {
             const SizedBox(height: 14),
           ],
 
-          // 1. Clean Profile Identity & Bio Card
+          // 1. Profile Identity, Show-Up Reliability & Bio Card
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
-              color: AppColors.surface,
+              color: palette.card,
               borderRadius: BorderRadius.circular(22),
-              border: Border.all(color: AppColors.hairline),
-              boxShadow: AppColors.cardShadow,
+              border: Border.all(color: palette.hairline),
+              boxShadow: palette.cardShadow,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    GestureDetector(
-                      onTap: () => _openQuickPhotoSheet(context, provider),
-                      child: Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          UserAvatar(
-                            name: me.name,
-                            seed: me.id + me.name,
-                            preferredHex: me.avatarColor,
-                            photoUrl: me.primaryPhoto,
-                            size: 68,
-                            showOnlineDot: false,
-                          ),
-                          Positioned(
-                            right: -2,
-                            bottom: -2,
-                            child: Container(
-                              width: 26,
-                              height: 26,
-                              decoration: BoxDecoration(
-                                color: AppColors.textPrimary,
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: AppColors.surface,
-                                  width: 2,
+                    Semantics(
+                      button: true,
+                      label: 'Update profile photo',
+                      child: GestureDetector(
+                        onTap: () => _openQuickPhotoSheet(context, provider),
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            UserAvatar(
+                              name: me.name,
+                              seed: me.id + me.name,
+                              preferredHex: me.avatarColor,
+                              photoUrl: me.primaryPhoto,
+                              size: 68,
+                            ),
+                            Positioned(
+                              right: -2,
+                              bottom: -2,
+                              child: Container(
+                                width: 28,
+                                height: 28,
+                                decoration: BoxDecoration(
+                                  color: AppColors.brand,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: palette.card,
+                                    width: 2,
+                                  ),
+                                ),
+                                alignment: Alignment.center,
+                                child: const Icon(
+                                  Icons.camera_alt_rounded,
+                                  size: 14,
+                                  color: Colors.white,
                                 ),
                               ),
-                              alignment: Alignment.center,
-                              child: const Icon(
-                                Icons.camera_alt_rounded,
-                                size: 13,
-                                color: Colors.white,
-                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                     const SizedBox(width: 16),
@@ -298,52 +370,96 @@ class ProfileScreen extends StatelessWidget {
                         children: [
                           Text(
                             me.name,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 21,
                               fontWeight: FontWeight.w800,
                               letterSpacing: -0.4,
+                              color: palette.textPrimary,
                             ),
                           ),
                           const SizedBox(height: 3),
                           Row(
                             children: [
-                              const Icon(
+                              Icon(
                                 Icons.location_on_outlined,
                                 size: 15,
-                                color: AppColors.textSecondary,
+                                color: palette.textSecondary,
                               ),
                               const SizedBox(width: 3),
                               Expanded(
                                 child: Text(
-                                  me.city,
+                                  me.cleanLocationLabel,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 13.5,
-                                    color: AppColors.textSecondary,
+                                    color: palette.textSecondary,
                                   ),
                                 ),
                               ),
                             ],
                           ),
-                          const SizedBox(height: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 9,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.surfaceSubtle,
-                              borderRadius: BorderRadius.circular(100),
-                            ),
-                            child: Text(
-                              me.skillLevel,
-                              style: const TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.textSecondary,
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 9,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: me.verifiedMeetupsCount > 0
+                                      ? palette.emeraldSoft
+                                      : palette.subtle,
+                                  borderRadius: BorderRadius.circular(100),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      me.verifiedMeetupsCount > 0
+                                          ? Icons.verified_rounded
+                                          : Icons.spa_outlined,
+                                      size: 13,
+                                      color: me.verifiedMeetupsCount > 0
+                                          ? AppColors.matchGreen
+                                          : palette.textSecondary,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      me.reliabilityLabel,
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: me.verifiedMeetupsCount > 0
+                                            ? AppColors.matchGreen
+                                            : palette.textSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
-                            ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 9,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: palette.subtle,
+                                  borderRadius: BorderRadius.circular(100),
+                                ),
+                                child: Text(
+                                  me.skillLevel,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: palette.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -353,22 +469,51 @@ class ProfileScreen extends StatelessWidget {
 
                 if (me.bio.trim().isNotEmpty) ...[
                   const SizedBox(height: 16),
-                  const Text(
+                  Text(
                     'Bio',
                     style: TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w700,
-                      color: AppColors.textSecondary,
+                      color: palette.textSecondary,
                     ),
                   ),
                   const SizedBox(height: 4),
                   Text(
                     me.bio.trim(),
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 14.5,
                       height: 1.42,
-                      color: AppColors.textPrimary,
+                      color: palette.textPrimary,
                     ),
+                  ),
+                ],
+                if (me.availability.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: me.availability
+                        .map(
+                          (s) => Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: palette.subtle,
+                              borderRadius: BorderRadius.circular(100),
+                            ),
+                            child: Text(
+                              s,
+                              style: TextStyle(
+                                fontSize: 11.8,
+                                fontWeight: FontWeight.w600,
+                                color: palette.textSecondary,
+                              ),
+                            ),
+                          ),
+                        )
+                        .toList(),
                   ),
                 ],
               ],
@@ -377,25 +522,115 @@ class ProfileScreen extends StatelessWidget {
 
           const SizedBox(height: 14),
 
-          // 2. Dedicated Selected Interests Section with Its Own Edit Button
+          // 2. Spontaneous "Free Tonight?" 1-Tap Flare Card (auto-expires 11 PM local!)
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: me.isFreeTonight ? palette.brandSoft : palette.card,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: me.isFreeTonight
+                    ? AppColors.brand.withValues(alpha: 0.45)
+                    : palette.hairline,
+              ),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: me.isFreeTonight ? AppColors.brand : palette.subtle,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(
+                    Icons.bolt_rounded,
+                    color:
+                        me.isFreeTonight ? Colors.white : palette.textSecondary,
+                    size: 22,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Free Tonight Flare',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: palette.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        me.isFreeTonight
+                            ? '${me.freeTonightText} · Auto-clears at 11 PM'
+                            : 'Boost your card to local players looking for a game tonight.',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: me.isFreeTonight
+                              ? AppColors.brand
+                              : palette.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Switch.adaptive(
+                  activeTrackColor: AppColors.brand,
+                  value: me.isFreeTonight,
+                  onChanged: (val) async {
+                    if (me.isGuest) {
+                      showGuestUpgradeSheet(
+                        context,
+                        actionLabel: 'post a Free Tonight flare',
+                      );
+                      return;
+                    }
+                    try {
+                      await provider.toggleFreeTonightFlare(
+                        active: val,
+                        activity:
+                            me.hobbies.isNotEmpty ? me.hobbies.first : null,
+                      );
+                    } catch (e) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(e.toString())),
+                        );
+                      }
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 14),
+
+          // 3. Dedicated Selected Interests Section with Its Own Edit Button
           Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
-              color: AppColors.surface,
+              color: palette.card,
               borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: AppColors.hairline),
+              border: Border.all(color: palette.hairline),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    const Text(
+                    Text(
                       'Interests',
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w800,
                         letterSpacing: -0.3,
+                        color: palette.textPrimary,
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -405,7 +640,7 @@ class ProfileScreen extends StatelessWidget {
                         vertical: 2,
                       ),
                       decoration: BoxDecoration(
-                        color: AppColors.matchGreenSoft,
+                        color: palette.emeraldSoft,
                         borderRadius: BorderRadius.circular(100),
                       ),
                       child: Text(
@@ -418,36 +653,45 @@ class ProfileScreen extends StatelessWidget {
                       ),
                     ),
                     const Spacer(),
-                    InkWell(
-                      borderRadius: BorderRadius.circular(100),
-                      onTap: () => _openEditInterests(context),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 11,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.surfaceSubtle,
-                          borderRadius: BorderRadius.circular(100),
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.edit_outlined,
-                              size: 13.5,
-                              color: AppColors.textPrimary,
+                    Semantics(
+                      button: true,
+                      label: 'Edit selected interests',
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(100),
+                        onTap: () => _openEditInterests(context),
+                        child: ConstrainedBox(
+                          constraints:
+                              const BoxConstraints(minHeight: 48, minWidth: 72),
+                          child: Container(
+                            alignment: Alignment.center,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 13,
+                              vertical: 8,
                             ),
-                            SizedBox(width: 4),
-                            Text(
-                              'Edit',
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.textPrimary,
-                              ),
+                            decoration: BoxDecoration(
+                              color: palette.subtle,
+                              borderRadius: BorderRadius.circular(100),
                             ),
-                          ],
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.edit_outlined,
+                                  size: 14,
+                                  color: palette.textPrimary,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  'Edit',
+                                  style: TextStyle(
+                                    fontSize: 12.8,
+                                    fontWeight: FontWeight.w700,
+                                    color: palette.textPrimary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -455,11 +699,11 @@ class ProfileScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
                 if (me.hobbies.isEmpty)
-                  const Text(
+                  Text(
                     'No interests selected yet — tap Edit to add your sports & hobbies.',
                     style: TextStyle(
                       fontSize: 13.5,
-                      color: AppColors.textSecondary,
+                      color: palette.textSecondary,
                     ),
                   )
                 else
@@ -476,105 +720,132 @@ class ProfileScreen extends StatelessWidget {
 
           const SizedBox(height: 14),
 
-          // 3. Dedicated 1-Tap Match Location Switcher Card
-          InkWell(
-            borderRadius: BorderRadius.circular(18),
-            onTap: () => _changeMatchLocation(context, provider, me.city),
-            child: Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: AppColors.hairline),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 42,
-                    height: 42,
-                    decoration: BoxDecoration(
-                      color: AppColors.brandSoft,
-                      borderRadius: BorderRadius.circular(12),
+          // 4. Dedicated 1-Tap Match Location Switcher Card
+          Semantics(
+            button: true,
+            label: 'Match location ${me.city}. Tap to change city',
+            child: InkWell(
+              borderRadius: BorderRadius.circular(18),
+              onTap: () => _changeMatchLocation(context, provider, me.city),
+              child: Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: palette.card,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: palette.hairline),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: palette.brandSoft,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      alignment: Alignment.center,
+                      child: const Icon(
+                        Icons.location_on_rounded,
+                        color: AppColors.brand,
+                        size: 21,
+                      ),
                     ),
-                    alignment: Alignment.center,
-                    child: const Icon(
-                      Icons.location_on_rounded,
-                      color: AppColors.brand,
-                      size: 21,
-                    ),
-                  ),
-                  const SizedBox(width: 13),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const Text(
-                              'Match Location · ',
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                              ),
+                    const SizedBox(width: 13),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Match Location · ${me.cleanLocationLabel}',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
+                              color: palette.textPrimary,
                             ),
-                            Expanded(
-                              child: Text(
-                                me.city,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppColors.brand,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 3),
-                        const Text(
-                          'Change your location anytime to get hobby matches & squads in that area.',
-                          style: TextStyle(
-                            fontSize: 12.3,
-                            height: 1.35,
-                            color: AppColors.textSecondary,
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 3),
+                          Text(
+                            'Change your city or neighborhood anytime to match locally.',
+                            style: TextStyle(
+                              fontSize: 12.3,
+                              height: 1.35,
+                              color: palette.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                  const Icon(
-                    Icons.chevron_right_rounded,
-                    color: AppColors.textSecondary,
-                  ),
-                ],
+                    const SizedBox(width: 6),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      color: palette.textSecondary,
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
 
           const SizedBox(height: 14),
 
-          // 4. Clean 3-Column Metrics Card
+          // 5. Appearance (Light / True Dark / System) Card
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: palette.card,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: palette.hairline),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Appearance',
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w800,
+                    color: palette.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                SegmentedControlBar(
+                  labels: const ['Light', 'Dark', 'System'],
+                  selectedIndex: themeIdx,
+                  onChanged: (idx) {
+                    final mode = idx == 0
+                        ? ThemeMode.light
+                        : (idx == 1 ? ThemeMode.dark : ThemeMode.system);
+                    provider.setThemeMode(mode);
+                  },
+                ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 14),
+
+          // 6. Clean 3-Column Metrics Card
           Container(
             padding: const EdgeInsets.symmetric(vertical: 16),
             decoration: BoxDecoration(
-              color: AppColors.surface,
+              color: palette.card,
               borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: AppColors.hairline),
+              border: Border.all(color: palette.hairline),
             ),
             child: Row(
               children: [
                 Expanded(
-                  child: _metric('${me.hobbies.length}', 'Interests'),
+                  child: _metric('${me.hobbies.length}', 'Interests', palette),
                 ),
-                Container(width: 1, height: 32, color: AppColors.hairline),
+                Container(width: 1, height: 32, color: palette.hairline),
                 Expanded(
-                  child: _metric('${provider.matches.length}', 'Matches'),
+                  child: _metric('${provider.matches.length}', 'Matches', palette),
                 ),
-                Container(width: 1, height: 32, color: AppColors.hairline),
+                Container(width: 1, height: 32, color: palette.hairline),
                 Expanded(
-                  child: _metric('$groupCount', 'Groups'),
+                  child: _metric('$groupCount', 'Squads', palette),
                 ),
               ],
             ),
@@ -582,12 +853,12 @@ class ProfileScreen extends StatelessWidget {
 
           const SizedBox(height: 18),
 
-          // 5. Clean Settings Card (Zero duplicate edit buttons!)
+          // 7. Account & Membership Card (with Sign Out + Self-Serve Delete Account)
           Container(
             decoration: BoxDecoration(
-              color: AppColors.surface,
+              color: palette.card,
               borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: AppColors.hairline),
+              border: Border.all(color: palette.hairline),
             ),
             child: Column(
               children: [
@@ -596,31 +867,55 @@ class ProfileScreen extends StatelessWidget {
                     Icons.verified_outlined,
                     color: AppColors.matchGreen,
                   ),
-                  title: const Text(
+                  title: Text(
                     'AfterPhive Free Member',
-                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 15,
+                      color: palette.textPrimary,
+                    ),
                   ),
                   subtitle: Text(
-                    '10 daily likes (${provider.dailyLikesRemaining} left · resets 5:00 PM) · Free invites & passes',
-                    style: const TextStyle(fontSize: 12.5),
+                    '10 daily likes (${provider.dailyLikesRemaining} left · resets 5:00 PM) · Free invites & squads',
+                    style: TextStyle(fontSize: 12.5, color: palette.textSecondary),
                   ),
                 ),
-                const Divider(height: 1, indent: 52),
+                Divider(height: 1, indent: 52, color: palette.hairline),
                 ListTile(
-                  leading: const Icon(
+                  minVerticalPadding: 14,
+                  leading: Icon(
                     Icons.logout_rounded,
-                    color: AppColors.danger,
+                    color: palette.textPrimary,
                   ),
-                  title: const Text(
+                  title: Text(
                     'Sign Out',
                     style: TextStyle(
                       fontWeight: FontWeight.w600,
                       fontSize: 15,
-                      color: AppColors.danger,
+                      color: palette.textPrimary,
                     ),
                   ),
                   onTap: provider.logout,
                 ),
+                if (!me.isGuest) ...[
+                  Divider(height: 1, indent: 52, color: palette.hairline),
+                  ListTile(
+                    minVerticalPadding: 14,
+                    leading: const Icon(
+                      Icons.delete_forever_outlined,
+                      color: AppColors.danger,
+                    ),
+                    title: const Text(
+                      'Delete Account',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 15,
+                        color: AppColors.danger,
+                      ),
+                    ),
+                    onTap: () => _confirmDeleteAccount(context, provider),
+                  ),
+                ],
               ],
             ),
           ),
@@ -629,23 +924,23 @@ class ProfileScreen extends StatelessWidget {
     );
   }
 
-  Widget _metric(String value, String label) {
+  Widget _metric(String value, String label, AppPalette palette) {
     return Column(
       children: [
         Text(
           value,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 20,
             fontWeight: FontWeight.w800,
-            color: AppColors.textPrimary,
+            color: palette.textPrimary,
           ),
         ),
         const SizedBox(height: 2),
         Text(
           label,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 12.5,
-            color: AppColors.textSecondary,
+            color: palette.textSecondary,
             fontWeight: FontWeight.w500,
           ),
         ),

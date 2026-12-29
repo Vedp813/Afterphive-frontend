@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -9,10 +10,10 @@ import 'service/firebase_auth_service.dart';
 import 'service/notification_service.dart';
 import 'theme/app_theme.dart';
 
-Future<void> main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  // Safe non-throwing initialization: works immediately when google-services.json / GoogleService-Info.plist is added
-  await FirebaseAuthService.ensureFirebaseReady();
+  // Non-blocking background Firebase warm-up so frame 1 paints in < 100ms!
+  unawaited(FirebaseAuthService.ensureFirebaseReady());
   runApp(const AfterPhiveApp());
 }
 
@@ -23,12 +24,18 @@ class AfterPhiveApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return ChangeNotifierProvider(
       create: (_) => AppProvider()..initialize(),
-      child: MaterialApp(
-        title: 'AfterPhive',
-        debugShowCheckedModeBanner: false,
-        scaffoldMessengerKey: NotificationService.messengerKey,
-        theme: AppTheme.darkTheme,
-        home: const _RootGate(),
+      child: Consumer<AppProvider>(
+        builder: (context, provider, _) {
+          return MaterialApp(
+            title: 'AfterPhive',
+            debugShowCheckedModeBanner: false,
+            scaffoldMessengerKey: NotificationService.messengerKey,
+            themeMode: provider.themeMode,
+            theme: AppTheme.consumerLightTheme,
+            darkTheme: AppTheme.consumerDarkTheme,
+            home: const _RootGate(),
+          );
+        },
       ),
     );
   }
@@ -40,11 +47,26 @@ class _RootGate extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<AppProvider>();
+    final palette = AppPalette.of(context);
 
     if (provider.initializing) {
-      return const Scaffold(
+      // Matches native launch_background (#FAF9F6 light / #0F1115 dark) with branded coral mark — zero blank white spinner!
+      return Scaffold(
+        backgroundColor: palette.canvas,
         body: Center(
-          child: CircularProgressIndicator(color: AppColors.brand),
+          child: Container(
+            width: 64,
+            height: 64,
+            decoration: BoxDecoration(
+              color: AppColors.brand,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: const Icon(
+              Icons.sports_tennis_rounded,
+              color: Colors.white,
+              size: 32,
+            ),
+          ),
         ),
       );
     }

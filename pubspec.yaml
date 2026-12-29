@@ -2,7 +2,7 @@ name: afterphive
 description: "AfterPhive — 100% Free After-5 Hobby, Sports & Hangout Matcher with Swipe, 1-on-1 & Group Squad Chats."
 publish_to: 'none'
 
-version: 1.0.0+1
+version: 2.0.0+2
 
 environment:
   sdk: ^3.9.2
@@ -10,7 +10,6 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  cupertino_icons: ^1.0.8
   http: ^1.6.0
   provider: ^6.0.5
   shared_preferences: ^2.0.15

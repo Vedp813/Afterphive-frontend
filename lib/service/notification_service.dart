@@ -9,7 +9,9 @@ import 'api_service.dart';
 import 'firebase_auth_service.dart';
 import 'ws_client.dart';
 
-/// Handles both Firebase Cloud Messaging (FCM) and real-time `/ws/notifications` banners.
+/// Handles Firebase Cloud Messaging (FCM) + real-time `/ws/notifications` banners.
+/// Deferred permission compliance: NEVER prompts OS POST_NOTIFICATIONS on cold launch or Guest login;
+/// only prompts when the user explicitly opts in via the post-action Notification Value Primer.
 class NotificationService {
   static final GlobalKey<ScaffoldMessengerState> messengerKey =
       GlobalKey<ScaffoldMessengerState>();
@@ -23,11 +25,14 @@ class NotificationService {
   static DateTime _lastBannerTime = DateTime.fromMillisecondsSinceEpoch(0);
   static VoidCallback? onNotificationReceived;
 
-  static Future<void> connectForUser(ApiService api) async {
+  static Future<void> connectForUser(
+    ApiService api, {
+    bool requestOsPermission = false,
+  }) async {
     final accessToken = api.accessToken;
     if (accessToken == null || accessToken.isEmpty) return;
 
-    // 1. Connect real-time user notification WebSocket (works everywhere with zero cloud keys)
+    // 1. Connect real-time user notification WebSocket silently
     try {
       await _userSocket.close();
       final wsRoot = wsRootFromApiBase(api.baseUrl);
@@ -49,17 +54,28 @@ class NotificationService {
       );
     } catch (_) {}
 
-    // 2. Register Firebase Cloud Messaging (FCM) for background & lock-screen push
+    // 2. Register FCM silently if already authorized, or prompt ONLY when explicitly requested
     final fbReady = await FirebaseAuthService.ensureFirebaseReady();
     if (!fbReady) return;
 
     try {
       final messaging = FirebaseMessaging.instance;
-      await messaging.requestPermission(
-        alert: true,
-        badge: true,
-        sound: true,
-      );
+      NotificationSettings settings = await messaging.getNotificationSettings();
+
+      if (requestOsPermission &&
+          settings.authorizationStatus == AuthorizationStatus.notDetermined) {
+        settings = await messaging.requestPermission(
+          alert: true,
+          badge: true,
+          sound: true,
+        );
+      }
+
+      final isAuthorized =
+          settings.authorizationStatus == AuthorizationStatus.authorized ||
+              settings.authorizationStatus == AuthorizationStatus.provisional;
+      if (!isAuthorized) return;
+
       await messaging.setForegroundNotificationPresentationOptions(
         alert: true,
         badge: true,
@@ -94,8 +110,28 @@ class NotificationService {
           );
         }
       });
+    } catch (_) {}
+  }
+
+  static Future<bool> requestSystemPushPermission(ApiService api) async {
+    final fbReady = await FirebaseAuthService.ensureFirebaseReady();
+    if (!fbReady) return false;
+    try {
+      final messaging = FirebaseMessaging.instance;
+      final settings = await messaging.requestPermission(
+        alert: true,
+        badge: true,
+        sound: true,
+      );
+      final granted =
+          settings.authorizationStatus == AuthorizationStatus.authorized ||
+              settings.authorizationStatus == AuthorizationStatus.provisional;
+      if (granted) {
+        await connectForUser(api, requestOsPermission: false);
+      }
+      return granted;
     } catch (_) {
-      // iOS Simulator doesn't issue APNs tokens without physical device; WebSocket notifications still run seamlessly!
+      return false;
     }
   }
 
@@ -118,7 +154,6 @@ class NotificationService {
   }) {
     onNotificationReceived?.call();
 
-    // Suppress banner if the user is already viewing that exact chat room
     if (conversationId != null &&
         conversationId.isNotEmpty &&
         conversationId == activeConversationId) {

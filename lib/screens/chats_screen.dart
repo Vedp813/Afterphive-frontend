@@ -51,6 +51,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
         return;
       }
     }
+    await provider.markConversationAsRead(convId);
     if (context.mounted) {
       await Navigator.of(context).push(
         MaterialPageRoute(
@@ -71,10 +72,10 @@ class _ChatsScreenState extends State<ChatsScreen> {
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<AppProvider>();
+    final palette = AppPalette.of(context);
     final matches = provider.matches;
     final allConvs = provider.myConversations;
 
-    // Active conversations = group squads OR 1-on-1 chats with at least 1 message
     final activeConvs =
         allConvs.where((c) => c.isGroup || c.hasMessages).toList();
     final directActive = activeConvs.where((c) => !c.isGroup).toList();
@@ -85,7 +86,6 @@ class _ChatsScreenState extends State<ChatsScreen> {
         .map((c) => c.partner!.id)
         .toSet();
 
-    // 0-message matches live in Hinge's collapsible "Start the chat" vertical section!
     final newMatches = matches
         .where(
           (m) => !m.hasMessages && !messagedPartnerIds.contains(m.partner.id),
@@ -102,20 +102,21 @@ class _ChatsScreenState extends State<ChatsScreen> {
     final nothingToShow = !showStartChatSection && filteredActive.isEmpty;
 
     return Scaffold(
-      backgroundColor: AppColors.surface,
+      backgroundColor: palette.card,
       body: SafeArea(
         bottom: false,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 10, 20, 8),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 10, 20, 8),
               child: Text(
                 'Messages',
                 style: TextStyle(
                   fontSize: 26,
                   fontWeight: FontWeight.w800,
                   letterSpacing: -0.7,
+                  color: palette.textPrimary,
                 ),
               ),
             ),
@@ -126,7 +127,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                 labels: [
                   'All (${activeConvs.length + newMatches.length})',
                   'Direct (${directActive.length + newMatches.length})',
-                  'Groups (${groupActive.length})',
+                  'Squads (${groupActive.length})',
                 ],
                 selectedIndex: _tabIndex,
                 onChanged: (idx) => setState(() => _tabIndex = idx),
@@ -143,62 +144,65 @@ class _ChatsScreenState extends State<ChatsScreen> {
                   ]);
                 },
                 child: nothingToShow
-                    ? _buildEmptyState(context, provider)
+                    ? _buildEmptyState(context, provider, palette)
                     : ListView(
                         physics: const AlwaysScrollableScrollPhysics(
                           parent: BouncingScrollPhysics(),
                         ),
                         padding: const EdgeInsets.only(bottom: 28),
                         children: [
-                          // 1. Hinge-Style Collapsible "Start the chat" Vertical Section
                           if (showStartChatSection) ...[
                             InkWell(
                               onTap: () => setState(
                                 () => _startChatExpanded = !_startChatExpanded,
                               ),
-                              child: Padding(
-                                padding:
-                                    const EdgeInsets.fromLTRB(20, 8, 16, 8),
-                                child: Row(
-                                  children: [
-                                    const Text(
-                                      'Start the chat',
-                                      style: TextStyle(
-                                        fontSize: 13.5,
-                                        fontWeight: FontWeight.w800,
-                                        color: AppColors.textPrimary,
-                                        letterSpacing: -0.1,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 2,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: AppColors.brandSoft,
-                                        borderRadius:
-                                            BorderRadius.circular(100),
-                                      ),
-                                      child: Text(
-                                        '${newMatches.length}',
-                                        style: const TextStyle(
-                                          fontSize: 11.5,
+                              child: ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(minHeight: 48),
+                                child: Padding(
+                                  padding:
+                                      const EdgeInsets.fromLTRB(20, 8, 16, 8),
+                                  child: Row(
+                                    children: [
+                                      Text(
+                                        'Start the chat',
+                                        style: TextStyle(
+                                          fontSize: 13.5,
                                           fontWeight: FontWeight.w800,
-                                          color: AppColors.brand,
+                                          color: palette.textPrimary,
+                                          letterSpacing: -0.1,
                                         ),
                                       ),
-                                    ),
-                                    const Spacer(),
-                                    Icon(
-                                      _startChatExpanded
-                                          ? Icons.keyboard_arrow_up_rounded
-                                          : Icons.keyboard_arrow_down_rounded,
-                                      size: 20,
-                                      color: AppColors.textSecondary,
-                                    ),
-                                  ],
+                                      const SizedBox(width: 8),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: palette.brandSoft,
+                                          borderRadius:
+                                              BorderRadius.circular(100),
+                                        ),
+                                        child: Text(
+                                          '${newMatches.length}',
+                                          style: const TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w800,
+                                            color: AppColors.brand,
+                                          ),
+                                        ),
+                                      ),
+                                      const Spacer(),
+                                      Icon(
+                                        _startChatExpanded
+                                            ? Icons.keyboard_arrow_up_rounded
+                                            : Icons.keyboard_arrow_down_rounded,
+                                        size: 20,
+                                        color: palette.textSecondary,
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
@@ -210,42 +214,46 @@ class _ChatsScreenState extends State<ChatsScreen> {
                                       context,
                                       newMatches[idx],
                                       provider,
+                                      palette,
                                     ),
                                     if (idx < newMatches.length - 1)
-                                      const Divider(
+                                      Divider(
                                         height: 1,
                                         indent: 86,
                                         endIndent: 20,
+                                        color: palette.hairline,
                                       ),
                                   ],
                                 );
                               }),
                             if (filteredActive.isNotEmpty) ...[
-                              const Padding(
-                                padding: EdgeInsets.symmetric(vertical: 6),
-                                child: Divider(height: 1),
+                              Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 6),
+                                child:
+                                    Divider(height: 1, color: palette.hairline),
                               ),
                               Padding(
                                 padding:
                                     const EdgeInsets.fromLTRB(20, 6, 20, 4),
                                 child: Row(
                                   children: [
-                                    const Text(
+                                    Text(
                                       'Active chats',
                                       style: TextStyle(
                                         fontSize: 13.5,
                                         fontWeight: FontWeight.w800,
-                                        color: AppColors.textSecondary,
+                                        color: palette.textSecondary,
                                         letterSpacing: -0.1,
                                       ),
                                     ),
                                     const SizedBox(width: 8),
                                     Text(
                                       '${filteredActive.length}',
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w700,
-                                        color: AppColors.textTertiary,
+                                        color: palette.textTertiary,
                                       ),
                                     ),
                                   ],
@@ -254,7 +262,6 @@ class _ChatsScreenState extends State<ChatsScreen> {
                             ],
                           ],
 
-                          // 2. Active Conversations List
                           ...List.generate(filteredActive.length, (idx) {
                             return Column(
                               children: [
@@ -262,12 +269,14 @@ class _ChatsScreenState extends State<ChatsScreen> {
                                   context,
                                   filteredActive[idx],
                                   provider,
+                                  palette,
                                 ),
                                 if (idx < filteredActive.length - 1)
-                                  const Divider(
+                                  Divider(
                                     height: 1,
                                     indent: 86,
                                     endIndent: 20,
+                                    color: palette.hairline,
                                   ),
                               ],
                             );
@@ -286,6 +295,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
     BuildContext context,
     MatchItem match,
     AppProvider provider,
+    AppPalette palette,
   ) {
     final p = match.partner;
     final topHobby = match.sharedHobbies.isNotEmpty
@@ -315,10 +325,10 @@ class _ChatsScreenState extends State<ChatsScreen> {
                     p.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w700,
-                      color: AppColors.textPrimary,
+                      color: palette.textPrimary,
                       letterSpacing: -0.2,
                     ),
                   ),
@@ -332,7 +342,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                             vertical: 2,
                           ),
                           decoration: BoxDecoration(
-                            color: AppColors.matchGreenSoft,
+                            color: palette.emeraldSoft,
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
@@ -346,14 +356,14 @@ class _ChatsScreenState extends State<ChatsScreen> {
                         ),
                         const SizedBox(width: 7),
                       ],
-                      const Expanded(
+                      Expanded(
                         child: Text(
                           'New match · Break the ice',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 13.2,
-                            color: AppColors.textSecondary,
+                            color: palette.textSecondary,
                           ),
                         ),
                       ),
@@ -369,7 +379,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                 vertical: 6,
               ),
               decoration: BoxDecoration(
-                color: AppColors.brandSoft,
+                color: palette.brandSoft,
                 borderRadius: BorderRadius.circular(100),
               ),
               child: const Text(
@@ -391,9 +401,13 @@ class _ChatsScreenState extends State<ChatsScreen> {
     BuildContext context,
     ConversationItem conv,
     AppProvider provider,
+    AppPalette palette,
   ) {
+    final hasUnread = conv.unreadCount > 0;
     return InkWell(
       onTap: () async {
+        await provider.markConversationAsRead(conv.id);
+        if (!context.mounted) return;
         await Navigator.of(context).push(
           MaterialPageRoute(
             builder: (_) => ChatRoomScreen(
@@ -430,10 +444,11 @@ class _ChatsScreenState extends State<ChatsScreen> {
                           conv.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.textPrimary,
+                            fontWeight:
+                                hasUnread ? FontWeight.w800 : FontWeight.w700,
+                            color: palette.textPrimary,
                             letterSpacing: -0.2,
                           ),
                         ),
@@ -441,9 +456,13 @@ class _ChatsScreenState extends State<ChatsScreen> {
                       const SizedBox(width: 8),
                       Text(
                         _formatTime(conv.lastMessageAt),
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
-                          color: AppColors.textTertiary,
+                          fontWeight:
+                              hasUnread ? FontWeight.w700 : FontWeight.w400,
+                          color: hasUnread
+                              ? AppColors.brand
+                              : palette.textTertiary,
                         ),
                       ),
                     ],
@@ -459,19 +478,19 @@ class _ChatsScreenState extends State<ChatsScreen> {
                           ),
                           decoration: BoxDecoration(
                             color: conv.isGroup
-                                ? AppColors.surfaceSubtle
-                                : AppColors.matchGreenSoft,
+                                ? palette.subtle
+                                : palette.emeraldSoft,
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
                             conv.isGroup
-                                ? 'Group · ${conv.memberCount}'
+                                ? 'Squad · ${conv.memberCount}'
                                 : conv.hobby,
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w600,
                               color: conv.isGroup
-                                  ? AppColors.textSecondary
+                                  ? palette.textSecondary
                                   : AppColors.matchGreen,
                             ),
                           ),
@@ -483,12 +502,39 @@ class _ChatsScreenState extends State<ChatsScreen> {
                           conv.lastMessageText,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 13.8,
-                            color: AppColors.textSecondary,
+                            fontWeight:
+                                hasUnread ? FontWeight.w600 : FontWeight.w400,
+                            color: hasUnread
+                                ? palette.textPrimary
+                                : palette.textSecondary,
                           ),
                         ),
                       ),
+                      if (hasUnread) ...[
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.brand,
+                            borderRadius: BorderRadius.circular(100),
+                          ),
+                          child: Text(
+                            conv.unreadCount > 99
+                                ? '99+'
+                                : '${conv.unreadCount}',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ],
@@ -500,7 +546,11 @@ class _ChatsScreenState extends State<ChatsScreen> {
     );
   }
 
-  Widget _buildEmptyState(BuildContext context, AppProvider provider) {
+  Widget _buildEmptyState(
+    BuildContext context,
+    AppProvider provider,
+    AppPalette palette,
+  ) {
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(
         parent: BouncingScrollPhysics(),
@@ -511,14 +561,14 @@ class _ChatsScreenState extends State<ChatsScreen> {
         Container(
           width: 56,
           height: 56,
-          decoration: const BoxDecoration(
-            color: AppColors.surfaceSubtle,
+          decoration: BoxDecoration(
+            color: palette.subtle,
             shape: BoxShape.circle,
           ),
           alignment: Alignment.center,
-          child: const Icon(
+          child: Icon(
             Icons.chat_bubble_outline_rounded,
-            color: AppColors.textSecondary,
+            color: palette.textSecondary,
             size: 24,
           ),
         ),
@@ -528,21 +578,22 @@ class _ChatsScreenState extends State<ChatsScreen> {
               ? 'Sign in to unlock messaging'
               : 'No conversations yet',
           textAlign: TextAlign.center,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 17,
             fontWeight: FontWeight.w700,
+            color: palette.textPrimary,
           ),
         ),
         const SizedBox(height: 6),
         Text(
           provider.isGuest
               ? 'Create a free account or continue with Google to match and chat — your selected hobbies stay saved!'
-              : 'Match with people who share your interests or join a local group squad to start chatting.',
+              : 'Match with people who share your interests or join a local squad to start planning evening games.',
           textAlign: TextAlign.center,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 13.5,
             height: 1.4,
-            color: AppColors.textSecondary,
+            color: palette.textSecondary,
           ),
         ),
         if (provider.isGuest) ...[

@@ -1,4 +1,4 @@
-package com.example.afterphive
+package com.afterphive.app
 
 import io.flutter.embedding.android.FlutterActivity
 

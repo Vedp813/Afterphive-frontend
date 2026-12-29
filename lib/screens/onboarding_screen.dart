@@ -33,11 +33,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   final Set<String> _selectedHobbies = {};
   final _customHobbyCtrl = TextEditingController();
   late TextEditingController _nameCtrl;
-  late TextEditingController _cityCtrl;
   late TextEditingController _bioCtrl;
+  String _selectedCity = 'Bengaluru';
   String _skillLevel = 'Casual / Just for Fun';
   final Set<String> _selectedAvailability = {'Weekday Evenings (5–9 PM)'};
-  String _avatarColor = '#FF6B4A';
+  String _avatarColor = AppColors.avatarPaletteHex.first;
   List<String> _photos = [];
 
   bool get _isFullOnboarding =>
@@ -52,22 +52,32 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     if (_isProfileOnly) {
       _step = 1;
     }
-    final user = context.read<AppProvider>().currentUser;
+    final provider = context.read<AppProvider>();
+    final catalog = provider.catalog;
+    final user = provider.currentUser;
     _nameCtrl = TextEditingController(text: user?.name ?? '');
-    _cityCtrl = TextEditingController(
-      text: (user?.city.isNotEmpty == true) ? user!.city : 'Bengaluru',
-    );
+    _selectedCity =
+        (user?.city.isNotEmpty == true) ? user!.city : 'Bengaluru';
     _bioCtrl = TextEditingController(text: user?.bio ?? '');
     if (user != null) {
-      _selectedHobbies.addAll(user.hobbies);
+      for (final h in user.hobbies) {
+        final norm = catalog.normalizeHobby(h);
+        if (norm.isNotEmpty) {
+          _selectedHobbies.add(norm);
+        }
+      }
       _skillLevel = user.skillLevel;
       if (user.availability.isNotEmpty) {
         _selectedAvailability
           ..clear()
           ..addAll(user.availability);
       }
-      if (AppColors.avatarPaletteHex.contains(user.avatarColor)) {
-        _avatarColor = user.avatarColor;
+      if (AppColors.avatarPaletteHex.any(
+        (hex) => hex.toLowerCase() == user.avatarColor.toLowerCase(),
+      )) {
+        _avatarColor = AppColors.avatarPaletteHex.firstWhere(
+          (hex) => hex.toLowerCase() == user.avatarColor.toLowerCase(),
+        );
       }
       _photos = [...user.photos];
     }
@@ -77,30 +87,26 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   void dispose() {
     _customHobbyCtrl.dispose();
     _nameCtrl.dispose();
-    _cityCtrl.dispose();
     _bioCtrl.dispose();
     super.dispose();
   }
 
-  void _addCustomHobby() {
-    final raw = _customHobbyCtrl.text.trim();
-    if (raw.isEmpty) return;
+  void _addCustomHobby(HobbyCatalog catalog) {
+    final norm = catalog.normalizeHobby(_customHobbyCtrl.text);
+    if (norm.isEmpty) return;
     HapticFeedback.lightImpact();
     setState(() {
-      _selectedHobbies.add(raw);
+      final dupe = _selectedHobbies
+          .where((s) => s.toLowerCase() == norm.toLowerCase())
+          .toList();
+      _selectedHobbies.removeAll(dupe);
+      _selectedHobbies.add(norm);
       _customHobbyCtrl.clear();
     });
   }
 
   Future<void> _saveInterestsOnly() async {
-    if (_selectedHobbies.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Select at least one activity to save.'),
-        ),
-      );
-      return;
-    }
+    if (_selectedHobbies.isEmpty) return;
     final provider = context.read<AppProvider>();
     try {
       await provider.updateMyProfile({
@@ -143,23 +149,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   Future<void> _finishFullOnboarding() async {
-    if (_selectedHobbies.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Select at least one activity to continue.'),
-        ),
-      );
-      return;
-    }
+    if (_selectedHobbies.isEmpty) return;
     final provider = context.read<AppProvider>();
     try {
       await provider.updateMyProfile({
         'name': _nameCtrl.text.trim().isEmpty
             ? 'Member'
             : _nameCtrl.text.trim(),
-        'city': _cityCtrl.text.trim().isEmpty
-            ? 'Nearby'
-            : _cityCtrl.text.trim(),
+        'city': _selectedCity,
         'bio': _bioCtrl.text.trim(),
         'hobbies': _selectedHobbies.toList(),
         'photos': _photos,
@@ -182,6 +179,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<AppProvider>();
+    final palette = AppPalette.of(context);
     final catalog = provider.catalog;
     final allCatalogNames = {
       for (final c in catalog.categories)
@@ -197,13 +195,16 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     } else if (_isProfileOnly) {
       appBarTitle = 'Edit Profile';
     } else {
-      appBarTitle = _step == 0 ? 'Interests' : 'About You';
+      appBarTitle = _step == 0 ? 'Step 1 of 2 · Interests' : 'Step 2 of 2 · About You';
     }
 
+    final bool canProceedHobbies =
+        _selectedHobbies.isNotEmpty && !provider.busy;
+
     return Scaffold(
-      backgroundColor: AppColors.surface,
+      backgroundColor: palette.card,
       appBar: AppBar(
-        backgroundColor: AppColors.surface,
+        backgroundColor: palette.card,
         title: Text(
           appBarTitle,
           style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
@@ -211,6 +212,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         actions: [
           if (_isFullOnboarding && _step == 1)
             TextButton(
+              style: TextButton.styleFrom(
+                minimumSize: const Size(64, 48),
+              ),
               onPressed: () => setState(() => _step = 0),
               child: const Text('Back'),
             ),
@@ -223,28 +227,29 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               LinearProgressIndicator(
                 value: _step == 0 ? 0.5 : 1.0,
                 minHeight: 3,
-                backgroundColor: AppColors.surfaceSubtle,
+                backgroundColor: palette.subtle,
                 valueColor:
                     const AlwaysStoppedAnimation<Color>(AppColors.brand),
               )
             else
-              Container(height: 1, color: AppColors.hairline),
+              Container(height: 1, color: palette.hairline),
 
             Expanded(
               child: (_isInterestsOnly || (_isFullOnboarding && _step == 0))
-                  ? _buildStepOneHobbies(catalog, customHobbies)
+                  ? _buildStepOneHobbies(catalog, customHobbies, palette)
                   : _buildStepTwoVibe(
                       catalog,
+                      palette,
                       showCityField: _isFullOnboarding,
                     ),
             ),
 
-            // Clean Bottom Action Bar
+            // Bottom Action Bar
             Container(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-              decoration: const BoxDecoration(
-                color: AppColors.surface,
-                border: Border(top: BorderSide(color: AppColors.hairline)),
+              decoration: BoxDecoration(
+                color: palette.card,
+                border: Border(top: BorderSide(color: palette.hairline)),
               ),
               child: _isProfileOnly
                   ? SizedBox(
@@ -258,17 +263,23 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     )
                   : Row(
                       children: [
-                        Text(
-                          '${_selectedHobbies.length} selected',
-                          style: const TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.textSecondary,
+                        Expanded(
+                          child: Text(
+                            (_isFullOnboarding && _step == 1)
+                                ? 'Step 2 of 2 · Matching in ${_selectedCity.split('·').first.trim()}'
+                                : '${_selectedHobbies.length} selected',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                              color: palette.textSecondary,
+                            ),
                           ),
                         ),
-                        const Spacer(),
+                        const SizedBox(width: 12),
                         ElevatedButton(
-                          onPressed: provider.busy
+                          onPressed: !canProceedHobbies
                               ? null
                               : () {
                                   if (_isInterestsOnly) {
@@ -276,17 +287,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                                     return;
                                   }
                                   if (_step == 0) {
-                                    if (_selectedHobbies.isEmpty) {
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(
-                                        const SnackBar(
-                                          content: Text(
-                                            'Choose at least 1 hobby or sport.',
-                                          ),
-                                        ),
-                                      );
-                                      return;
-                                    }
                                     setState(() => _step = 1);
                                   } else {
                                     _finishFullOnboarding();
@@ -295,9 +295,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                           child: Text(
                             _isInterestsOnly
                                 ? 'Save Interests'
-                                : (_step == 0
-                                    ? 'Continue'
-                                    : 'Start Exploring'),
+                                : (_step == 0 ? 'Continue' : 'Start Exploring'),
                           ),
                         ),
                       ],
@@ -312,53 +310,60 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   Widget _buildStepOneHobbies(
     HobbyCatalog catalog,
     List<String> customHobbies,
+    AppPalette palette,
   ) {
+    final typedLen = _customHobbyCtrl.text.trim().length;
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
       children: [
-        const Text(
+        Text(
           'What do you enjoy after 5 PM?',
           style: TextStyle(
             fontSize: 25,
             fontWeight: FontWeight.w800,
-            color: AppColors.textPrimary,
+            color: palette.textPrimary,
             letterSpacing: -0.6,
           ),
         ),
         const SizedBox(height: 6),
-        const Text(
-          "Pick sports and activities you'd love to do with others, or add your own.",
+        Text(
+          "Pick sports and activities you'd love to play locally, or add your own.",
           style: TextStyle(
             fontSize: 14.5,
             height: 1.4,
-            color: AppColors.textSecondary,
+            color: palette.textSecondary,
           ),
         ),
         const SizedBox(height: 18),
 
         Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
               child: TextField(
                 controller: _customHobbyCtrl,
+                maxLength: HobbyCatalog.maxCustomHobbyLength,
                 textCapitalization: TextCapitalization.words,
-                onSubmitted: (_) => _addCustomHobby(),
-                decoration: const InputDecoration(
-                  hintText: 'Add custom activity (e.g. Frisbee, Running)...',
-                  prefixIcon: Icon(Icons.add_rounded),
+                onChanged: (_) => setState(() {}),
+                onSubmitted: (_) => _addCustomHobby(catalog),
+                decoration: InputDecoration(
+                  hintText: 'Add custom activity (e.g. Frisbee)...',
+                  prefixIcon: const Icon(Icons.add_rounded),
+                  counterText:
+                      '$typedLen / ${HobbyCatalog.maxCustomHobbyLength}',
                 ),
               ),
             ),
             const SizedBox(width: 10),
             OutlinedButton(
-              onPressed: _addCustomHobby,
+              onPressed: typedLen == 0 ? null : () => _addCustomHobby(catalog),
               child: const Text('Add'),
             ),
           ],
         ),
 
         if (customHobbies.isNotEmpty) ...[
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -367,6 +372,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   (h) => HobbyPill(
                     label: h,
                     isSelected: true,
+                    showRemoveIcon: true,
                     onTap: () => setState(() => _selectedHobbies.remove(h)),
                   ),
                 )
@@ -384,16 +390,16 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               children: [
                 Text(
                   cat.category,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
+                    color: palette.textPrimary,
                   ),
                 ),
                 const SizedBox(height: 10),
                 Wrap(
                   spacing: 8,
-                  runSpacing: 9,
+                  runSpacing: 8,
                   children: cat.items.map((item) {
                     final isSelected = _selectedHobbies.any(
                       (s) => s.toLowerCase() == item.name.toLowerCase(),
@@ -429,13 +435,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   Widget _buildStepTwoVibe(
-    HobbyCatalog catalog, {
+    HobbyCatalog catalog,
+    AppPalette palette, {
     required bool showCityField,
   }) {
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
       children: [
         Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             UserAvatar(
               name: _nameCtrl.text.isEmpty ? 'You' : _nameCtrl.text,
@@ -449,46 +457,64 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
+                  Text(
                     'Card Accent Color',
                     style: TextStyle(
                       fontSize: 13.5,
                       fontWeight: FontWeight.w700,
-                      color: AppColors.textPrimary,
+                      color: palette.textPrimary,
                     ),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 6),
                   Wrap(
-                    spacing: 10,
-                    runSpacing: 8,
-                    children: AppColors.avatarPaletteHex.map((hex) {
-                      final active = _avatarColor == hex;
-                      final c = AppColors.fromHex(hex);
-                      return GestureDetector(
-                        onTap: () => setState(() => _avatarColor = hex),
-                        child: Container(
-                          width: 28,
-                          height: 28,
-                          decoration: BoxDecoration(
-                            color: c,
-                            shape: BoxShape.circle,
-                            border: active
-                                ? Border.all(
-                                    color: AppColors.textPrimary,
-                                    width: 2.5,
-                                  )
-                                : null,
+                    spacing: 4,
+                    runSpacing: 4,
+                    children: List.generate(
+                      AppColors.avatarPaletteHex.length,
+                      (idx) {
+                        final hex = AppColors.avatarPaletteHex[idx];
+                        final colorName = AppColors.avatarPaletteNames[idx];
+                        final active =
+                            _avatarColor.toLowerCase() == hex.toLowerCase();
+                        final c = AppColors.fromHex(hex);
+                        return Semantics(
+                          button: true,
+                          selected: active,
+                          label: 'Accent color $colorName',
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => setState(() => _avatarColor = hex),
+                            child: SizedBox(
+                              width: 48,
+                              height: 48,
+                              child: Center(
+                                child: Container(
+                                  width: 32,
+                                  height: 32,
+                                  decoration: BoxDecoration(
+                                    color: c,
+                                    shape: BoxShape.circle,
+                                    border: active
+                                        ? Border.all(
+                                            color: palette.textPrimary,
+                                            width: 2.5,
+                                          )
+                                        : null,
+                                  ),
+                                  child: active
+                                      ? const Icon(
+                                          Icons.check_rounded,
+                                          size: 16,
+                                          color: Colors.white,
+                                        )
+                                      : null,
+                                ),
+                              ),
+                            ),
                           ),
-                          child: active
-                              ? const Icon(
-                                  Icons.check_rounded,
-                                  size: 15,
-                                  color: Colors.white,
-                                )
-                              : null,
-                        ),
-                      );
-                    }).toList(),
+                        );
+                      },
+                    ),
                   ),
                 ],
               ),
@@ -496,71 +522,125 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           ],
         ),
 
-        const SizedBox(height: 18),
+        const SizedBox(height: 16),
         PhotoPickerStrip(
           photos: _photos,
           onChanged: (next) => setState(() => _photos = next),
         ),
         const SizedBox(height: 22),
 
-        const Text(
+        Text(
           'Display Name',
-          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: palette.textPrimary,
+          ),
         ),
         const SizedBox(height: 6),
         TextField(
           controller: _nameCtrl,
+          textCapitalization: TextCapitalization.words,
           onChanged: (_) => setState(() {}),
           decoration: const InputDecoration(hintText: 'Your name'),
         ),
 
         if (showCityField) ...[
           const SizedBox(height: 16),
-          const Text(
+          Text(
             'City & Neighborhood',
-            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: palette.textPrimary,
+            ),
           ),
           const SizedBox(height: 6),
-          TextField(
-            controller: _cityCtrl,
-            decoration: InputDecoration(
-              hintText: 'e.g. Bengaluru · Indiranagar',
-              suffixIcon: TextButton.icon(
-                onPressed: () async {
-                  final picked = await showCityPickerSheet(
-                    context,
-                    currentCity: _cityCtrl.text,
-                  );
-                  if (picked != null && picked.trim().isNotEmpty && mounted) {
-                    setState(() => _cityCtrl.text = picked.trim());
-                  }
-                },
-                icon: const Icon(Icons.public_rounded, size: 16),
-                label: const Text('Browse'),
+          Semantics(
+            button: true,
+            label: 'Match location $_selectedCity. Tap to browse cities',
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () async {
+                final picked = await showCityPickerSheet(
+                  context,
+                  currentCity: _selectedCity,
+                );
+                if (picked != null && picked.trim().isNotEmpty && mounted) {
+                  setState(() => _selectedCity = picked.trim());
+                }
+              },
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 52),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                  decoration: BoxDecoration(
+                    color: palette.subtle,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.location_on_outlined,
+                        color: palette.textSecondary,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          _selectedCity,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: palette.textPrimary,
+                          ),
+                        ),
+                      ),
+                      const Text(
+                        'Browse',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.brand,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
         ],
 
         const SizedBox(height: 16),
-        const Text(
-          'Bio (Optional)',
-          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+        Text(
+          'Bio (Recommended — boosts match quality!)',
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: palette.textPrimary,
+          ),
         ),
         const SizedBox(height: 6),
         TextField(
           controller: _bioCtrl,
           maxLines: 3,
+          maxLength: 280,
           decoration: const InputDecoration(
             hintText:
-                'A short bio about the sports, walks, or hobbies you enjoy...',
+                'What do you play after 5 PM? (e.g. Intermediate badminton doubles in Indiranagar or easy 5K sunset walks!)',
           ),
         ),
 
-        const SizedBox(height: 20),
-        const Text(
+        const SizedBox(height: 16),
+        Text(
           'Experience Level',
-          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            color: palette.textPrimary,
+          ),
         ),
         const SizedBox(height: 10),
         Wrap(
@@ -568,27 +648,36 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           runSpacing: 8,
           children: catalog.skillLevels.map((lvl) {
             final active = _skillLevel == lvl;
-            return ChoiceChip(
-              label: Text(lvl),
-              selected: active,
-              showCheckmark: false,
-              selectedColor: AppColors.textPrimary,
-              backgroundColor: AppColors.surfaceSubtle,
-              side: BorderSide.none,
-              labelStyle: TextStyle(
-                fontSize: 13,
-                fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                color: active ? Colors.white : AppColors.textPrimary,
+            return ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: ChoiceChip(
+                label: Text(lvl),
+                selected: active,
+                showCheckmark: false,
+                selectedColor: AppColors.brand,
+                backgroundColor: palette.subtle,
+                side: BorderSide.none,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                labelStyle: TextStyle(
+                  fontSize: 13,
+                  fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                  color: active ? Colors.white : palette.textPrimary,
+                ),
+                onSelected: (_) => setState(() => _skillLevel = lvl),
               ),
-              onSelected: (_) => setState(() => _skillLevel = lvl),
             );
           }).toList(),
         ),
 
         const SizedBox(height: 20),
-        const Text(
+        Text(
           'Availability',
-          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            color: palette.textPrimary,
+          ),
         ),
         const SizedBox(height: 10),
         Wrap(
@@ -596,29 +685,34 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           runSpacing: 8,
           children: catalog.availabilitySlots.map((slot) {
             final active = _selectedAvailability.contains(slot);
-            return FilterChip(
-              label: Text(slot),
-              selected: active,
-              showCheckmark: false,
-              selectedColor: AppColors.brandSoft,
-              backgroundColor: AppColors.surfaceSubtle,
-              side: active
-                  ? BorderSide(color: AppColors.brand.withValues(alpha: 0.4))
-                  : BorderSide.none,
-              labelStyle: TextStyle(
-                fontSize: 13,
-                fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                color: active ? AppColors.brand : AppColors.textPrimary,
+            return ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: FilterChip(
+                label: Text(slot),
+                selected: active,
+                showCheckmark: false,
+                selectedColor: palette.brandSoft,
+                backgroundColor: palette.subtle,
+                side: active
+                    ? BorderSide(color: AppColors.brand.withValues(alpha: 0.45))
+                    : BorderSide.none,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                labelStyle: TextStyle(
+                  fontSize: 13,
+                  fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                  color: active ? AppColors.brand : palette.textPrimary,
+                ),
+                onSelected: (val) {
+                  setState(() {
+                    if (val) {
+                      _selectedAvailability.add(slot);
+                    } else {
+                      _selectedAvailability.remove(slot);
+                    }
+                  });
+                },
               ),
-              onSelected: (val) {
-                setState(() {
-                  if (val) {
-                    _selectedAvailability.add(slot);
-                  } else {
-                    _selectedAvailability.remove(slot);
-                  }
-                });
-              },
             );
           }).toList(),
         ),

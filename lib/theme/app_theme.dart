@@ -1,34 +1,47 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// Modern consumer design tokens inspired by Airbnb, Hinge, Strava & Luma.
-/// Clean, breathable surfaces, soft diffused elevation, confident typography,
-/// and a single warm sporty brand accent.
+/// AfterPhive v2.0 Design System Tokens (Light #FAF9F6 + True Dark #0F1115).
 class AppColors {
-  // Surfaces
-  static const Color bgCanvas = Color(0xFFF7F7F5);
+  // Light Surfaces
+  static const Color bgCanvas = Color(0xFFFAF9F6);
   static const Color surface = Color(0xFFFFFFFF);
   static const Color surfaceSubtle = Color(0xFFF1F2F5);
-  static const Color surfaceWarm = Color(0xFFFAF7F3);
+  static const Color surfaceWarm = Color(0xFFFAF4EE);
+
+  // Dark Surfaces
+  static const Color darkCanvas = Color(0xFF0F1115);
+  static const Color darkSurface = Color(0xFF181B22);
+  static const Color darkSurfaceSubtle = Color(0xFF222631);
+  static const Color darkSurfaceWarm = Color(0xFF221A18);
 
   // Dividers & Hairlines
   static const Color hairline = Color(0xFFE6E8EC);
   static const Color border = Color(0xFFDCDFE5);
+  static const Color darkHairline = Color(0xFF262B36);
+  static const Color darkBorder = Color(0xFF333947);
 
   // Typography
   static const Color textPrimary = Color(0xFF141519);
-  static const Color textSecondary = Color(0xFF5E636E);
-  static const Color textTertiary = Color(0xFF9399A6);
+  static const Color textSecondary = Color(0xFF5A606B);
+  static const Color textTertiary = Color(0xFF888F9D);
 
-  // Brand & Semantic Accents
-  static const Color brand = Color(0xFFFF5A36); // Warm Strava/Airbnb Coral
-  static const Color brandSoft = Color(0xFFFFF0EC);
-  static const Color brandDark = Color(0xFFE04422);
+  static const Color darkTextPrimary = Color(0xFFF5F6F8);
+  static const Color darkTextSecondary = Color(0xFFA6AEBC);
+  static const Color darkTextTertiary = Color(0xFF727A8A);
 
-  static const Color matchGreen = Color(0xFF0E8A5F); // Shared-hobby Sage Emerald
-  static const Color matchGreenSoft = Color(0xFFE7F6F0);
+  // Brand & Semantic Accents (Master Prompt v2.0 Tokens)
+  static const Color brand = Color(0xFFF2542D); // Primary Coral #F2542D
+  static const Color brandSoft = Color(0xFFFFEFEA);
+  static const Color brandDark = Color(0xFFD9411C);
 
-  static const Color indigo = Color(0xFF4F46E5); // Spark / Prompt Reply
+  static const Color matchGreen = Color(0xFF0D9488); // Match Emerald #0D9488
+  static const Color matchGreenSoft = Color(0xFFE6F7F5);
+
+  static const Color livePulse = Color(0xFF16A34A); // Live Pulse #16A34A
+  static const Color livePulseSoft = Color(0xFFDCFCE7);
+
+  static const Color indigo = Color(0xFF4F46E5); // Spark / Opening Note
   static const Color indigoSoft = Color(0xFFEEF0FF);
 
   static const Color amber = Color(0xFFD97706);
@@ -36,10 +49,10 @@ class AppColors {
 
   static const Color danger = Color(0xFFE11D48);
 
-  // Curated warm editorial avatar gradients (zero harsh neon)
+  // Curated warm editorial avatar gradients + accessible labels
   static const List<List<Color>> avatarGradients = [
-    [Color(0xFFFF6B4A), Color(0xFFFF9A62)], // Sunset Coral
-    [Color(0xFF0F9B6C), Color(0xFF34C79B)], // Court Emerald
+    [Color(0xFFF2542D), Color(0xFFFF885B)], // Sunset Coral
+    [Color(0xFF0D9488), Color(0xFF2DD4BF)], // Match Emerald
     [Color(0xFF3B6EF6), Color(0xFF689BFF)], // Sky Cobalt
     [Color(0xFF7C4DFF), Color(0xFFA78BFA)], // Dusk Iris
     [Color(0xFFE84C88), Color(0xFFFF82B2)], // Rose Berry
@@ -48,8 +61,8 @@ class AppColors {
   ];
 
   static const List<String> avatarPaletteHex = [
-    '#FF6B4A',
-    '#0F9B6C',
+    '#F2542D',
+    '#0D9488',
     '#3B6EF6',
     '#7C4DFF',
     '#E84C88',
@@ -57,10 +70,27 @@ class AppColors {
     '#0E7490',
   ];
 
+  static const List<String> avatarPaletteNames = [
+    'Sunset Coral',
+    'Court Emerald',
+    'Sky Cobalt',
+    'Dusk Iris',
+    'Rose Berry',
+    'Golden Hour',
+    'Ocean Teal',
+  ];
+
   static List<Color> gradientForSeed(String seed, {String? preferredHex}) {
     if (preferredHex != null && preferredHex.startsWith('#')) {
+      final lower = preferredHex.toLowerCase();
+      if (lower == '#ff6b4a' || lower == '#ff5a36') {
+        return avatarGradients[0];
+      }
+      if (lower == '#0f9b6c' || lower == '#2ee59d') {
+        return avatarGradients[1];
+      }
       final idx = avatarPaletteHex.indexWhere(
-        (h) => h.toLowerCase() == preferredHex.toLowerCase(),
+        (h) => h.toLowerCase() == lower,
       );
       if (idx >= 0) return avatarGradients[idx];
     }
@@ -79,7 +109,6 @@ class AppColors {
     return fallback;
   }
 
-  // Soft Apple / Airbnb card shadow
   static List<BoxShadow> get cardShadow => const [
         BoxShadow(
           color: Color(0x0D0F172A),
@@ -102,55 +131,246 @@ class AppColors {
       ];
 }
 
+/// Theme-adaptive surface & text palette for seamless Light (#FAF9F6) and True Dark (#0F1115) rendering.
+@immutable
+class AppPalette extends ThemeExtension<AppPalette> {
+  final bool isDark;
+  final Color canvas;
+  final Color card;
+  final Color subtle;
+  final Color warm;
+  final Color hairline;
+  final Color border;
+  final Color textPrimary;
+  final Color textSecondary;
+  final Color textTertiary;
+  final Color brandSoft;
+  final Color emeraldSoft;
+  final Color liveSoft;
+  final Color indigoSoft;
+  final Color amberSoft;
+
+  const AppPalette({
+    required this.isDark,
+    required this.canvas,
+    required this.card,
+    required this.subtle,
+    required this.warm,
+    required this.hairline,
+    required this.border,
+    required this.textPrimary,
+    required this.textSecondary,
+    required this.textTertiary,
+    required this.brandSoft,
+    required this.emeraldSoft,
+    required this.liveSoft,
+    required this.indigoSoft,
+    required this.amberSoft,
+  });
+
+  static const AppPalette light = AppPalette(
+    isDark: false,
+    canvas: AppColors.bgCanvas,
+    card: AppColors.surface,
+    subtle: AppColors.surfaceSubtle,
+    warm: AppColors.surfaceWarm,
+    hairline: AppColors.hairline,
+    border: AppColors.border,
+    textPrimary: AppColors.textPrimary,
+    textSecondary: AppColors.textSecondary,
+    textTertiary: AppColors.textTertiary,
+    brandSoft: AppColors.brandSoft,
+    emeraldSoft: AppColors.matchGreenSoft,
+    liveSoft: AppColors.livePulseSoft,
+    indigoSoft: AppColors.indigoSoft,
+    amberSoft: AppColors.amberSoft,
+  );
+
+  static const AppPalette dark = AppPalette(
+    isDark: true,
+    canvas: AppColors.darkCanvas,
+    card: AppColors.darkSurface,
+    subtle: AppColors.darkSurfaceSubtle,
+    warm: AppColors.darkSurfaceWarm,
+    hairline: AppColors.darkHairline,
+    border: AppColors.darkBorder,
+    textPrimary: AppColors.darkTextPrimary,
+    textSecondary: AppColors.darkTextSecondary,
+    textTertiary: AppColors.darkTextTertiary,
+    brandSoft: Color(0xFF2D1915),
+    emeraldSoft: Color(0xFF112C2A),
+    liveSoft: Color(0xFF122B1C),
+    indigoSoft: Color(0xFF1D1E38),
+    amberSoft: Color(0xFF2E2210),
+  );
+
+  static AppPalette of(BuildContext context) {
+    return Theme.of(context).extension<AppPalette>() ??
+        (Theme.of(context).brightness == Brightness.dark ? dark : light);
+  }
+
+  List<BoxShadow> get cardShadow => isDark
+      ? const [
+          BoxShadow(
+            color: Color(0x40000000),
+            blurRadius: 20,
+            offset: Offset(0, 8),
+          ),
+        ]
+      : AppColors.cardShadow;
+
+  List<BoxShadow> get subtleShadow => isDark
+      ? const [
+          BoxShadow(
+            color: Color(0x2E000000),
+            blurRadius: 10,
+            offset: Offset(0, 4),
+          ),
+        ]
+      : AppColors.subtleShadow;
+
+  @override
+  AppPalette copyWith({
+    bool? isDark,
+    Color? canvas,
+    Color? card,
+    Color? subtle,
+    Color? warm,
+    Color? hairline,
+    Color? border,
+    Color? textPrimary,
+    Color? textSecondary,
+    Color? textTertiary,
+    Color? brandSoft,
+    Color? emeraldSoft,
+    Color? liveSoft,
+    Color? indigoSoft,
+    Color? amberSoft,
+  }) {
+    return AppPalette(
+      isDark: isDark ?? this.isDark,
+      canvas: canvas ?? this.canvas,
+      card: card ?? this.card,
+      subtle: subtle ?? this.subtle,
+      warm: warm ?? this.warm,
+      hairline: hairline ?? this.hairline,
+      border: border ?? this.border,
+      textPrimary: textPrimary ?? this.textPrimary,
+      textSecondary: textSecondary ?? this.textSecondary,
+      textTertiary: textTertiary ?? this.textTertiary,
+      brandSoft: brandSoft ?? this.brandSoft,
+      emeraldSoft: emeraldSoft ?? this.emeraldSoft,
+      liveSoft: liveSoft ?? this.liveSoft,
+      indigoSoft: indigoSoft ?? this.indigoSoft,
+      amberSoft: amberSoft ?? this.amberSoft,
+    );
+  }
+
+  @override
+  AppPalette lerp(ThemeExtension<AppPalette>? other, double t) {
+    if (other is! AppPalette) return this;
+    return AppPalette(
+      isDark: t < 0.5 ? isDark : other.isDark,
+      canvas: Color.lerp(canvas, other.canvas, t)!,
+      card: Color.lerp(card, other.card, t)!,
+      subtle: Color.lerp(subtle, other.subtle, t)!,
+      warm: Color.lerp(warm, other.warm, t)!,
+      hairline: Color.lerp(hairline, other.hairline, t)!,
+      border: Color.lerp(border, other.border, t)!,
+      textPrimary: Color.lerp(textPrimary, other.textPrimary, t)!,
+      textSecondary: Color.lerp(textSecondary, other.textSecondary, t)!,
+      textTertiary: Color.lerp(textTertiary, other.textTertiary, t)!,
+      brandSoft: Color.lerp(brandSoft, other.brandSoft, t)!,
+      emeraldSoft: Color.lerp(emeraldSoft, other.emeraldSoft, t)!,
+      liveSoft: Color.lerp(liveSoft, other.liveSoft, t)!,
+      indigoSoft: Color.lerp(indigoSoft, other.indigoSoft, t)!,
+      amberSoft: Color.lerp(amberSoft, other.amberSoft, t)!,
+    );
+  }
+}
+
 class AppTheme {
-  static ThemeData get consumerLightTheme {
-    final base = ThemeData.light(useMaterial3: true);
+  static ThemeData get consumerLightTheme => _buildTheme(AppPalette.light);
+  static ThemeData get consumerDarkTheme => _buildTheme(AppPalette.dark);
+
+  // Kept for backward compatibility
+  static ThemeData get darkTheme => consumerDarkTheme;
+
+  static ThemeData _buildTheme(AppPalette p) {
+    final base =
+        p.isDark ? ThemeData.dark(useMaterial3: true) : ThemeData.light(useMaterial3: true);
+    final scheme = p.isDark
+        ? ColorScheme.dark(
+            primary: AppColors.brand,
+            secondary: AppColors.matchGreen,
+            tertiary: AppColors.indigo,
+            surface: p.card,
+            onPrimary: Colors.white,
+            onSurface: p.textPrimary,
+          )
+        : ColorScheme.light(
+            primary: AppColors.brand,
+            secondary: AppColors.matchGreen,
+            tertiary: AppColors.indigo,
+            surface: p.card,
+            onPrimary: Colors.white,
+            onSurface: p.textPrimary,
+          );
+
     return base.copyWith(
-      scaffoldBackgroundColor: AppColors.bgCanvas,
-      colorScheme: const ColorScheme.light(
-        primary: AppColors.brand,
-        secondary: AppColors.matchGreen,
-        tertiary: AppColors.indigo,
-        surface: AppColors.surface,
-        onPrimary: Colors.white,
-        onSurface: AppColors.textPrimary,
+      extensions: <ThemeExtension<dynamic>>[p],
+      scaffoldBackgroundColor: p.canvas,
+      colorScheme: scheme,
+      cardColor: p.card,
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: p.card,
+        surfaceTintColor: Colors.transparent,
+        modalBackgroundColor: p.card,
       ),
-      appBarTheme: const AppBarTheme(
-        backgroundColor: AppColors.bgCanvas,
-        foregroundColor: AppColors.textPrimary,
+      dialogTheme: DialogThemeData(
+        backgroundColor: p.card,
+        surfaceTintColor: Colors.transparent,
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: p.card,
+        surfaceTintColor: Colors.transparent,
+      ),
+      appBarTheme: AppBarTheme(
+        backgroundColor: p.canvas,
+        foregroundColor: p.textPrimary,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0.5,
         centerTitle: false,
-        systemOverlayStyle: SystemUiOverlayStyle.dark,
+        systemOverlayStyle:
+            p.isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
         titleTextStyle: TextStyle(
-          color: AppColors.textPrimary,
+          color: p.textPrimary,
           fontSize: 22,
           fontWeight: FontWeight.w800,
           letterSpacing: -0.5,
         ),
       ),
-      dividerTheme: const DividerThemeData(
-        color: AppColors.hairline,
+      dividerTheme: DividerThemeData(
+        color: p.hairline,
         thickness: 1,
         space: 1,
       ),
-      // Soft filled borderless inputs like Hinge, Uber & Airbnb
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: AppColors.surfaceSubtle,
-        labelStyle: const TextStyle(
-          color: AppColors.textSecondary,
+        fillColor: p.subtle,
+        labelStyle: TextStyle(
+          color: p.textSecondary,
           fontWeight: FontWeight.w500,
           fontSize: 14,
         ),
-        hintStyle: const TextStyle(
-          color: AppColors.textTertiary,
+        hintStyle: TextStyle(
+          color: p.textTertiary,
           fontWeight: FontWeight.w400,
           fontSize: 14.5,
         ),
-        prefixIconColor: AppColors.textSecondary,
-        suffixIconColor: AppColors.textSecondary,
+        prefixIconColor: p.textSecondary,
+        suffixIconColor: p.textSecondary,
         contentPadding:
             const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
         border: OutlineInputBorder(
@@ -163,16 +383,24 @@ class AppTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide:
-              const BorderSide(color: AppColors.textPrimary, width: 1.5),
+          borderSide: const BorderSide(color: AppColors.brand, width: 1.6),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: AppColors.danger, width: 1.3),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: AppColors.danger, width: 1.6),
         ),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           backgroundColor: AppColors.brand,
           foregroundColor: Colors.white,
+          minimumSize: const Size(88, 48),
           elevation: 0,
-          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 15),
+          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
@@ -183,10 +411,25 @@ class AppTheme {
           ),
         ),
       ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: AppColors.brand,
+          foregroundColor: Colors.white,
+          minimumSize: const Size(88, 48),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          textStyle: const TextStyle(
+            fontSize: 14.5,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          foregroundColor: AppColors.textPrimary,
-          side: const BorderSide(color: AppColors.border, width: 1.2),
+          foregroundColor: p.textPrimary,
+          minimumSize: const Size(88, 48),
+          side: BorderSide(color: p.border, width: 1.2),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
@@ -198,7 +441,7 @@ class AppTheme {
         ),
       ),
       snackBarTheme: SnackBarThemeData(
-        backgroundColor: AppColors.textPrimary,
+        backgroundColor: p.isDark ? const Color(0xFF262B36) : AppColors.textPrimary,
         contentTextStyle: const TextStyle(
           color: Colors.white,
           fontSize: 14,
@@ -209,6 +452,4 @@ class AppTheme {
       ),
     );
   }
-
-  static ThemeData get darkTheme => consumerLightTheme;
 }

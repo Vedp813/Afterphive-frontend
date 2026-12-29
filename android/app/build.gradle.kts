@@ -21,13 +21,18 @@ val hasReleaseKeystore = keystorePropertiesFile.exists() &&
 
 dependencies {
     implementation(platform("com.google.firebase:firebase-bom:34.12.0"))
-    implementation("com.google.firebase:firebase-analytics")
 }
 
 android {
-    namespace = "com.example.afterphive"
+    namespace = "com.afterphive.app"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -59,8 +64,12 @@ android {
 
     buildTypes {
         release {
-            // Uses production keystore if android/key.properties is present,
-            // and falls back to debug signing so you can build & share an APK immediately.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
             signingConfig = if (hasReleaseKeystore) {
                 signingConfigs.getByName("release")
             } else {

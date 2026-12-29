@@ -6,7 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import '../theme/app_theme.dart';
 import 'fun_widgets.dart';
 
-/// Optional 1–2 hobby/profile photo picker that compresses on-device (~45 KB JPEG) for $0 storage.
+/// Optional 1–2 hobby/profile photo picker that EXIF-strips & compresses on-device (~45 KB JPEG) for $0 storage.
 class PhotoPickerStrip extends StatefulWidget {
   final List<String> photos;
   final ValueChanged<List<String>> onChanged;
@@ -27,12 +27,14 @@ class _PhotoPickerStripState extends State<PhotoPickerStrip> {
 
   Future<void> _pickPhoto(int slotIndex) async {
     if (_picking) return;
+    final palette = AppPalette.of(context);
 
     ImageSource? source = ImageSource.gallery;
     if (!kIsWeb) {
       source = await showModalBottomSheet<ImageSource>(
         context: context,
-        backgroundColor: AppColors.surface,
+        useSafeArea: true,
+        backgroundColor: palette.card,
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
         ),
@@ -67,6 +69,7 @@ class _PhotoPickerStripState extends State<PhotoPickerStrip> {
         maxWidth: 720,
         maxHeight: 900,
         imageQuality: 52,
+        requestFullMetadata: false, // EXIF-stripped privacy-safe pick
       );
       if (picked == null) return;
       final bytes = await picked.readAsBytes();
@@ -74,7 +77,8 @@ class _PhotoPickerStripState extends State<PhotoPickerStrip> {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('Photo is a bit large — please pick a standard photo.'),
+              content:
+                  Text('Photo is a bit large — please pick a standard photo.'),
             ),
           );
         }
@@ -88,11 +92,12 @@ class _PhotoPickerStripState extends State<PhotoPickerStrip> {
         next.add(dataUri);
       }
       widget.onChanged(next);
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Could not open photos. Check photo permission in Settings.'),
+            content:
+                Text('Could not open photos. Check photo permission in Settings.'),
           ),
         );
       }
@@ -111,114 +116,144 @@ class _PhotoPickerStripState extends State<PhotoPickerStrip> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Row(
+        Wrap(
+          spacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text(
               'Profile / Activity Photos',
-              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
+                color: palette.textPrimary,
+              ),
             ),
-            SizedBox(width: 8),
             Text(
               'Optional · up to 2',
-              style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+              style: TextStyle(fontSize: 12, color: palette.textSecondary),
             ),
           ],
         ),
         const SizedBox(height: 4),
-        const Text(
+        Text(
           'Add an action shot or casual portrait, or skip to use your monogram card.',
-          style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+          style: TextStyle(fontSize: 12.5, color: palette.textSecondary),
         ),
         const SizedBox(height: 10),
         Row(
           children: [
-            _buildSlot(0, 'Main Photo'),
+            _buildSlot(context, 0, 'Main Photo'),
             const SizedBox(width: 12),
-            _buildSlot(1, 'Activity Photo'),
+            _buildSlot(context, 1, 'Activity Photo'),
           ],
         ),
       ],
     );
   }
 
-  Widget _buildSlot(int idx, String label) {
+  Widget _buildSlot(BuildContext context, int idx, String label) {
+    final palette = AppPalette.of(context);
     final hasPhoto = idx < widget.photos.length;
     final photoData = hasPhoto ? widget.photos[idx] : null;
 
     return Expanded(
-      child: GestureDetector(
-        onTap: () => _pickPhoto(idx),
-        child: Container(
-          height: 124,
-          decoration: BoxDecoration(
-            color: AppColors.surfaceSubtle,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: hasPhoto ? AppColors.brand.withValues(alpha: 0.4) : AppColors.border,
+      child: Semantics(
+        button: true,
+        label: hasPhoto ? 'Change $label' : 'Add $label',
+        child: GestureDetector(
+          onTap: () => _pickPhoto(idx),
+          child: Container(
+            height: 126,
+            decoration: BoxDecoration(
+              color: palette.subtle,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: hasPhoto
+                    ? AppColors.brand.withValues(alpha: 0.45)
+                    : palette.border,
+              ),
             ),
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(15),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                if (photoData != null)
-                  ProfilePhotoImage(photoData: photoData, fit: BoxFit.cover)
-                else
-                  Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Container(
-                        width: 34,
-                        height: 34,
-                        decoration: const BoxDecoration(
-                          color: AppColors.surface,
-                          shape: BoxShape.circle,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(15),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (photoData != null)
+                    ProfilePhotoImage(photoData: photoData, fit: BoxFit.cover)
+                  else
+                    Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: palette.card,
+                            shape: BoxShape.circle,
+                          ),
+                          alignment: Alignment.center,
+                          child: const Icon(
+                            Icons.add_a_photo_outlined,
+                            size: 18,
+                            color: AppColors.brand,
+                          ),
                         ),
-                        alignment: Alignment.center,
-                        child: const Icon(
-                          Icons.add_a_photo_outlined,
-                          size: 17,
-                          color: AppColors.brand,
+                        const SizedBox(height: 7),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          child: Text(
+                            label,
+                            textAlign: TextAlign.center,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: palette.textSecondary,
+                            ),
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 7),
-                      Text(
-                        label,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                if (hasPhoto)
-                  Positioned(
-                    top: 6,
-                    right: 6,
-                    child: GestureDetector(
-                      onTap: () => _removePhoto(idx),
-                      child: Container(
-                        width: 26,
-                        height: 26,
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.62),
-                          shape: BoxShape.circle,
-                        ),
-                        alignment: Alignment.center,
-                        child: const Icon(
-                          Icons.close_rounded,
-                          size: 15,
-                          color: Colors.white,
+                      ],
+                    ),
+                  if (hasPhoto)
+                    Positioned(
+                      top: 0,
+                      right: 0,
+                      child: Semantics(
+                        button: true,
+                        label: 'Remove $label',
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => _removePhoto(idx),
+                          child: Container(
+                            width: 48,
+                            height: 48,
+                            alignment: Alignment.topRight,
+                            padding: const EdgeInsets.all(8),
+                            child: Container(
+                              width: 28,
+                              height: 28,
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.65),
+                                shape: BoxShape.circle,
+                              ),
+                              alignment: Alignment.center,
+                              child: const Icon(
+                                Icons.close_rounded,
+                                size: 16,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
