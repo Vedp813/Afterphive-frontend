@@ -61,6 +61,8 @@ class _AuthScreenState extends State<AuthScreen> {
     }
   }
 
+  static final RegExp _emailRegex = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+
   Future<void> _submitEmail() async {
     final provider = context.read<AppProvider>();
     final name = _nameCtrl.text.trim();
@@ -72,7 +74,7 @@ class _AuthScreenState extends State<AuthScreen> {
       _setError('Please enter your name.');
       return;
     }
-    if (email.isEmpty || !email.contains('@')) {
+    if (!_emailRegex.hasMatch(email)) {
       _setError('Please enter a valid email address.');
       return;
     }
@@ -146,69 +148,79 @@ class _AuthScreenState extends State<AuthScreen> {
     );
   }
 
+  Widget _buildBrandBar(AppPalette palette) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(24, 12, 24, 10),
+      decoration: BoxDecoration(
+        color: palette.canvas,
+        border: Border(
+          bottom: BorderSide(color: palette.hairline, width: 0.8),
+        ),
+      ),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: AppColors.brand,
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                alignment: Alignment.center,
+                child: const Icon(
+                  Icons.sports_tennis_rounded,
+                  color: Colors.white,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Flexible(
+                child: Text.rich(
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  TextSpan(
+                    style: TextStyle(
+                      fontSize: 23,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.6,
+                      color: palette.textPrimary,
+                    ),
+                    children: const [
+                      TextSpan(text: 'AfterPhive'),
+                      TextSpan(
+                        text: '.',
+                        style: TextStyle(color: AppColors.brand),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final busy = context.watch<AppProvider>().busy;
     final palette = AppPalette.of(context);
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    final screenHeight = MediaQuery.sizeOf(context).height;
+    final compactVertical = screenHeight < 460 || bottomInset > 0;
 
     return Scaffold(
       backgroundColor: palette.canvas,
       body: SafeArea(
         child: Column(
           children: [
-            // Pinned Brand Header below SafeArea so scrolling NEVER slices text through the Android status bar!
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.fromLTRB(24, 12, 24, 10),
-              decoration: BoxDecoration(
-                color: palette.canvas,
-                border: Border(
-                  bottom: BorderSide(color: palette.hairline, width: 0.8),
-                ),
-              ),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 440),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 38,
-                        height: 38,
-                        decoration: BoxDecoration(
-                          color: AppColors.brand,
-                          borderRadius: BorderRadius.circular(11),
-                        ),
-                        alignment: Alignment.center,
-                        child: const Icon(
-                          Icons.sports_tennis_rounded,
-                          color: Colors.white,
-                          size: 20,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      RichText(
-                        text: TextSpan(
-                          style: TextStyle(
-                            fontSize: 23,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.6,
-                            color: palette.textPrimary,
-                          ),
-                          children: const [
-                            TextSpan(text: 'AfterPhive'),
-                            TextSpan(
-                              text: '.',
-                              style: TextStyle(color: AppColors.brand),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
+            // Pinned Brand Header below SafeArea on portrait viewports; scrolls inline on compact landscape/IME!
+            if (!compactVertical) _buildBrandBar(palette),
 
             // Top-anchored scroll view with visible Scrollbar indicator for 1.55x accessibility font scales
             Expanded(
@@ -220,19 +232,23 @@ class _AuthScreenState extends State<AuthScreen> {
                   controller: _scrollCtrl,
                   keyboardDismissBehavior:
                       ScrollViewKeyboardDismissBehavior.onDrag,
-                  padding: EdgeInsets.fromLTRB(
-                    24,
-                    16,
-                    24,
-                    bottomInset > 0 ? 36 : 28,
-                  ),
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 440),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
+                  child: Column(
+                    children: [
+                      if (compactVertical) _buildBrandBar(palette),
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          24,
+                          16,
+                          24,
+                          bottomInset > 0 ? 36 : 28,
+                        ),
+                        child: Align(
+                          alignment: Alignment.topCenter,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 440),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
                         Text(
                           'Meet people who do what you love after 5.',
                           style: TextStyle(
@@ -348,8 +364,7 @@ class _AuthScreenState extends State<AuthScreen> {
                                     vertical: 10,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: AppColors.danger
-                                        .withValues(alpha: 0.11),
+                                    color: palette.dangerSoft,
                                     borderRadius: BorderRadius.circular(12),
                                     border: Border.all(
                                       color: AppColors.danger
@@ -358,19 +373,19 @@ class _AuthScreenState extends State<AuthScreen> {
                                   ),
                                   child: Row(
                                     children: [
-                                      const Icon(
+                                      Icon(
                                         Icons.error_outline_rounded,
-                                        color: AppColors.danger,
+                                        color: palette.dangerOnSurface,
                                         size: 18,
                                       ),
                                       const SizedBox(width: 8),
                                       Expanded(
                                         child: Text(
                                           _inlineError!,
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             fontSize: 13,
                                             fontWeight: FontWeight.w600,
-                                            color: AppColors.danger,
+                                            color: palette.dangerOnSurface,
                                           ),
                                         ),
                                       ),
@@ -400,6 +415,7 @@ class _AuthScreenState extends State<AuthScreen> {
                                 // Normalized CityPicker selector (zero free-text 'blr'/'Banglore' fragmentation!)
                                 Semantics(
                                   button: true,
+                                  excludeSemantics: true,
                                   label:
                                       'Match city $_selectedCity. Tap to change city',
                                   child: InkWell(
@@ -439,12 +455,12 @@ class _AuthScreenState extends State<AuthScreen> {
                                               ),
                                             ),
                                             const SizedBox(width: 8),
-                                            const Text(
+                                            Text(
                                               'Change',
                                               style: TextStyle(
                                                 fontSize: 13,
                                                 fontWeight: FontWeight.w700,
-                                                color: AppColors.brand,
+                                                color: palette.brandOnSurface,
                                               ),
                                             ),
                                           ],
@@ -518,12 +534,12 @@ class _AuthScreenState extends State<AuthScreen> {
                                     ),
                                     onPressed:
                                         busy ? null : _openForgotPasswordSheet,
-                                    child: const Text(
+                                    child: Text(
                                       'Forgot password?',
                                       style: TextStyle(
                                         fontSize: 13,
                                         fontWeight: FontWeight.w700,
-                                        color: AppColors.brand,
+                                        color: palette.brandOnSurface,
                                       ),
                                     ),
                                   ),
@@ -582,6 +598,9 @@ class _AuthScreenState extends State<AuthScreen> {
                       ],
                     ),
                   ),
+                ),
+              ),
+                    ],
                   ),
                 ),
               ),
@@ -627,8 +646,8 @@ class _ForgotPasswordSheetState extends State<_ForgotPasswordSheet> {
 
   Future<void> _sendResetCode() async {
     final email = _emailCtrl.text.trim();
-    if (email.isEmpty || !email.contains('@')) {
-      setState(() => _error = 'Enter your account email address.');
+    if (!_AuthScreenState._emailRegex.hasMatch(email)) {
+      setState(() => _error = 'Enter your valid account email address.');
       return;
     }
     setState(() {
@@ -729,10 +748,10 @@ class _ForgotPasswordSheetState extends State<_ForgotPasswordSheet> {
               const SizedBox(height: 12),
               Text(
                 _error!,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.danger,
+                  color: palette.dangerOnSurface,
                 ),
               ),
             ],
@@ -766,6 +785,7 @@ class _ForgotPasswordSheetState extends State<_ForgotPasswordSheet> {
                   hintText: 'New password (6+ characters)',
                   prefixIcon: const Icon(Icons.lock_reset_rounded),
                   suffixIcon: IconButton(
+                    tooltip: _obscure ? 'Show password' : 'Hide password',
                     constraints:
                         const BoxConstraints(minWidth: 48, minHeight: 48),
                     onPressed: () => setState(() => _obscure = !_obscure),
@@ -777,6 +797,27 @@ class _ForgotPasswordSheetState extends State<_ForgotPasswordSheet> {
                     ),
                   ),
                 ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  TextButton(
+                    onPressed: _loading
+                        ? null
+                        : () => setState(() {
+                              _codeSent = false;
+                              _error = null;
+                              _info = null;
+                            }),
+                    child: const Text('Change email'),
+                  ),
+                  TextButton(
+                    onPressed: _loading ? null : _sendResetCode,
+                    child: const Text('Resend code'),
+                  ),
+                ],
               ),
             ],
             const SizedBox(height: 16),

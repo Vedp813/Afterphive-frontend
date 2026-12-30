@@ -34,22 +34,25 @@ class _PhotoPickerStripState extends State<PhotoPickerStrip> {
       source = await showModalBottomSheet<ImageSource>(
         context: context,
         useSafeArea: true,
+        isScrollControlled: true,
         backgroundColor: palette.card,
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
         ),
         builder: (ctx) => SafeArea(
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.symmetric(vertical: 12),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 ListTile(
+                  minVerticalPadding: 14,
                   leading: const Icon(Icons.photo_library_outlined),
                   title: const Text('Choose from Library'),
                   onTap: () => Navigator.pop(ctx, ImageSource.gallery),
                 ),
                 ListTile(
+                  minVerticalPadding: 14,
                   leading: const Icon(Icons.camera_alt_outlined),
                   title: const Text('Take a Photo'),
                   onTap: () => Navigator.pop(ctx, ImageSource.camera),
@@ -84,7 +87,25 @@ class _PhotoPickerStripState extends State<PhotoPickerStrip> {
         }
         return;
       }
-      final dataUri = 'data:image/jpeg;base64,${base64Encode(bytes)}';
+      String mime = 'image/jpeg';
+      if (bytes.length >= 4 &&
+          bytes[0] == 0x89 &&
+          bytes[1] == 0x50 &&
+          bytes[2] == 0x4E &&
+          bytes[3] == 0x47) {
+        mime = 'image/png';
+      } else if (bytes.length >= 12 &&
+          bytes[0] == 0x52 &&
+          bytes[1] == 0x49 &&
+          bytes[2] == 0x46 &&
+          bytes[3] == 0x46 &&
+          bytes[8] == 0x57 &&
+          bytes[9] == 0x45 &&
+          bytes[10] == 0x42 &&
+          bytes[11] == 0x50) {
+        mime = 'image/webp';
+      }
+      final dataUri = 'data:$mime;base64,${base64Encode(bytes)}';
       final next = [...widget.photos];
       if (slotIndex < next.length) {
         next[slotIndex] = dataUri;

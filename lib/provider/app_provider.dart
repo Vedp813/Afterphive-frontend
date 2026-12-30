@@ -9,7 +9,7 @@ import '../service/api_service.dart';
 import '../service/firebase_auth_service.dart';
 import '../service/notification_service.dart';
 
-class AppProvider extends ChangeNotifier {
+class AppProvider extends ChangeNotifier with WidgetsBindingObserver {
   static const String _kAccessToken = 'afterphive_access_token';
   static const String _kRefreshToken = 'afterphive_refresh_token';
   static const String _kCachedUser = 'afterphive_cached_user';
@@ -19,6 +19,7 @@ class AppProvider extends ChangeNotifier {
   static const String _kCachedMatches = 'afterphive_cached_matches_v2';
   static const String _kCachedTonight = 'afterphive_cached_tonight_v2';
   static const String _kPendingActions = 'afterphive_pending_actions_v2';
+  static const String _kAcknowledgedMatches = 'afterphive_ack_matches_v2';
   static const String _kThemeMode = 'afterphive_theme_mode_v2';
   static const String _kNotifPrimerDone = 'afterphive_notif_primer_done_v2';
   static const String _kCustomApiUrl = 'afterphive_custom_api_url';
@@ -32,6 +33,9 @@ class AppProvider extends ChangeNotifier {
   ThemeMode _themeMode = ThemeMode.light;
   bool _notifPrimerDone = false;
   bool _pendingNotifPrimerPrompt = false;
+  String? _pendingGamePassShortCode;
+  int _sessionEpoch = 0;
+  bool _observerAttached = false;
 
   UserProfile? _currentUser;
   HobbyCatalog _catalog = HobbyCatalog.fallback;
@@ -62,9 +66,24 @@ class AppProvider extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    if (_observerAttached) {
+      WidgetsBinding.instance.removeObserver(this);
+      _observerAttached = false;
+    }
     _slowBannerTimer?.cancel();
     _backoffTimer?.cancel();
+    unawaited(NotificationService.closeSocketOnly());
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        !_disposed &&
+        _currentUser != null &&
+        _pendingOfflineQueue.isNotEmpty) {
+      unawaited(flushPendingOfflineQueue());
+    }
   }
 
   @override
@@ -78,7 +97,13 @@ class AppProvider extends ChangeNotifier {
   bool get busy => _busy;
   bool get isReconnectingBannerVisible => _isReconnectingBannerVisible;
   ThemeMode get themeMode => _themeMode;
-  int get pendingOfflineActionsCount => _pendingOfflineQueue.length;
+  int get pendingOfflineActionsCount {
+    final uid = _currentUser?.id ?? '';
+    if (uid.isEmpty) return 0;
+    return _pendingOfflineQueue
+        .where((m) => (m['user_id'] ?? '').toString() == uid)
+        .length;
+  }
   bool get shouldShowNotificationPrimer =>
       _pendingNotifPrimerPrompt && !_notifPrimerDone && !isGuest;
 
@@ -100,6 +125,21 @@ class AppProvider extends ChangeNotifier {
 
   SwipeResult? get nextQueuedMatchCelebration =>
       _matchCelebrationQueue.isEmpty ? null : _matchCelebrationQueue.first;
+
+  String? get pendingGamePassShortCode => _pendingGamePassShortCode;
+
+  void setPendingGamePassShortCode(String? code) {
+    final clean = (code ?? '').trim();
+    if (clean.isEmpty || clean == _pendingGamePassShortCode) return;
+    _pendingGamePassShortCode = clean;
+    notifyListeners();
+  }
+
+  String? takePendingGamePassShortCode() {
+    final code = _pendingGamePassShortCode;
+    _pendingGamePassShortCode = null;
+    return code;
+  }
 
   void popQueuedMatchCelebration() {
     if (_matchCelebrationQueue.isNotEmpty) {
@@ -150,6 +190,10 @@ class AppProvider extends ChangeNotifier {
   /// Hydrates strictly from local SharedPreferences and renders AuthScreen or cached MainShell
   /// immediately with ZERO network calls blocking first paint!
   Future<void> initialize() async {
+    if (!_observerAttached) {
+      WidgetsBinding.instance.addObserver(this);
+      _observerAttached = true;
+    }
     NotificationService.onNotificationReceived = () {
       if (_currentUser != null) {
         loadLikesYouAndMatches();
@@ -279,6 +323,12 @@ class AppProvider extends ChangeNotifier {
             .map((m) => Map<String, dynamic>.from(m))
             .toList();
       }
+      final ackList = prefs.getStringList(_kAcknowledgedMatches);
+      if (ackList != null) {
+        _acknowledgedMatchConvIds
+          ..clear()
+          ..addAll(ackList);
+      }
     } catch (_) {}
   }
 
@@ -372,7 +422,17 @@ class AppProvider extends ChangeNotifier {
   }
 
   Future<void> _enqueueOfflineAction(Map<String, dynamic> action) async {
-    _pendingOfflineQueue.add(action);
+    final uid = _currentUser?.id ?? '';
+    if (_currentUser == null || isGuest || uid.isEmpty) {
+      return;
+    }
+    final stamped = <String, dynamic>{
+      'action_id':
+          'act_${DateTime.now().microsecondsSinceEpoch}_${_pendingOfflineQueue.length}',
+      'user_id': uid,
+      ...action,
+    };
+    _pendingOfflineQueue.add(stamped);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kPendingActions, jsonEncode(_pendingOfflineQueue));
     notifyListeners();
@@ -383,9 +443,24 @@ class AppProvider extends ChangeNotifier {
       return;
     }
     _flushingQueue = true;
+    final startEpoch = _sessionEpoch;
+    final activeUid = _currentUser!.id;
     try {
-      final remaining = <Map<String, dynamic>>[];
-      for (final item in List<Map<String, dynamic>>.from(_pendingOfflineQueue)) {
+      final completedIds = <String>{};
+      final snapshot = List<Map<String, dynamic>>.from(_pendingOfflineQueue);
+      for (final item in snapshot) {
+        if (_disposed || _sessionEpoch != startEpoch || _currentUser == null) {
+          return;
+        }
+        final actionId = (item['action_id'] ?? '').toString();
+        final itemUid = (item['user_id'] ?? '').toString();
+        if (itemUid.isEmpty) {
+          if (actionId.isNotEmpty) completedIds.add(actionId);
+          continue;
+        }
+        if (itemUid != activeUid) {
+          continue;
+        }
         try {
           final kind = (item['kind'] ?? '').toString();
           if (kind == 'swipe') {
@@ -395,7 +470,7 @@ class AppProvider extends ChangeNotifier {
               note: item['note']?.toString(),
               hobbyFocus: item['hobby_focus']?.toString(),
             );
-            if (res.matched) {
+            if (_sessionEpoch == startEpoch && res.matched) {
               _matchCelebrationQueue.add(res);
             }
           } else if (kind == 'text_message') {
@@ -410,16 +485,23 @@ class AppProvider extends ChangeNotifier {
               (item['message_id'] ?? '').toString(),
             );
           }
+          if (actionId.isNotEmpty) {
+            completedIds.add(actionId);
+          }
         } on ApiException catch (e) {
-          if (e.isOffline) {
-            remaining.add(item);
+          if (!e.isOffline && actionId.isNotEmpty) {
+            completedIds.add(actionId);
           }
         }
       }
-      _pendingOfflineQueue = remaining;
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_kPendingActions, jsonEncode(_pendingOfflineQueue));
-      notifyListeners();
+      if (_sessionEpoch == startEpoch) {
+        _pendingOfflineQueue = _pendingOfflineQueue
+            .where((m) => !completedIds.contains((m['action_id'] ?? '').toString()))
+            .toList();
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(_kPendingActions, jsonEncode(_pendingOfflineQueue));
+        notifyListeners();
+      }
     } finally {
       _flushingQueue = false;
     }
@@ -466,9 +548,23 @@ class AppProvider extends ChangeNotifier {
     final access = (payload['access_token'] ?? '').toString();
     final refresh = (payload['refresh_token'] ?? '').toString();
     final userMap = (payload['user'] as Map<String, dynamic>? ?? {});
+    final nextUser = UserProfile.fromJson(userMap);
+    final prevUid = _currentUser?.id;
+
+    if (prevUid != null && prevUid != nextUser.id) {
+      ++_sessionEpoch;
+      _discoverFeed = [];
+      _likesYou = [];
+      _matches = [];
+      _myConversations = [];
+      _publicGroups = [];
+      _pendingGroupInvites = [];
+      _matchCelebrationQueue.clear();
+      _acknowledgedMatchConvIds.clear();
+    }
 
     api.setTokens(accessToken: access, refreshToken: refresh);
-    _currentUser = UserProfile.fromJson(userMap);
+    _currentUser = nextUser;
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kAccessToken, access);
@@ -615,6 +711,7 @@ class AppProvider extends ChangeNotifier {
   }
 
   Future<void> logout() async {
+    _sessionEpoch++;
     await NotificationService.disconnect(api);
     await FirebaseAuthService.signOutSafely();
     api.setTokens(accessToken: null, refreshToken: null);
@@ -643,6 +740,7 @@ class AppProvider extends ChangeNotifier {
     await prefs.remove(_kCachedMatches);
     await prefs.remove(_kCachedTonight);
     await prefs.remove(_kPendingActions);
+    await prefs.remove(_kAcknowledgedMatches);
     notifyListeners();
   }
 
@@ -680,6 +778,7 @@ class AppProvider extends ChangeNotifier {
     if (_currentUser == null) return;
     await flushPendingOfflineQueue();
     await Future.wait([
+      _refreshCurrentUserSilently(),
       loadDiscoverFeed(),
       loadTonightBeacons(),
       loadLikesYouAndMatches(),
@@ -687,6 +786,18 @@ class AppProvider extends ChangeNotifier {
       loadPublicGroups(),
       loadPendingGroupInvites(),
     ]);
+  }
+
+  Future<void> _refreshCurrentUserSilently() async {
+    if (_currentUser == null) return;
+    try {
+      final fresh = await api.getMe();
+      if (!_disposed && _currentUser != null) {
+        _currentUser = fresh;
+        await _cacheUser(fresh);
+        notifyListeners();
+      }
+    } catch (_) {}
   }
 
   Future<void> setHobbyFilter(String hobby) async {
@@ -737,7 +848,7 @@ class AppProvider extends ChangeNotifier {
       if (feedRes.dailyLikesRemaining != null) {
         await _saveLocalDailyLikesRemaining(feedRes.dailyLikesRemaining!);
       }
-      _discoverFeed = feedRes.items.where((u) => !u.likedYou).toList();
+      _discoverFeed = feedRes.items;
       if (_selectedHobbyFilter == 'All') {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString(
@@ -776,6 +887,8 @@ class AppProvider extends ChangeNotifier {
     String? note,
     String? hobbyFocus,
   }) async {
+    final startEpoch = _sessionEpoch;
+    final activeUid = _currentUser?.id ?? '';
     final isAcceptingInvite =
         target.likedYou || _likesYou.any((u) => u.id == target.id);
     final chargesDailyLike =
@@ -811,6 +924,12 @@ class AppProvider extends ChangeNotifier {
         hobbyFocus: hobbyFocus,
       );
 
+      if (_disposed ||
+          _sessionEpoch != startEpoch ||
+          _currentUser?.id != activeUid) {
+        return res;
+      }
+
       if (res.dailyLikesRemaining != null) {
         await _saveLocalDailyLikesRemaining(res.dailyLikesRemaining!);
       }
@@ -833,6 +952,11 @@ class AppProvider extends ChangeNotifier {
       }
       return res;
     } on ApiException catch (e) {
+      if (_disposed ||
+          _sessionEpoch != startEpoch ||
+          _currentUser?.id != activeUid) {
+        rethrow;
+      }
       if (e.isOffline && !isGuest) {
         // Queue offline swipe seamlessly with optimistic UI & zero internal URL error toast!
         await _enqueueOfflineAction({
@@ -930,7 +1054,7 @@ class AppProvider extends ChangeNotifier {
   }
 
   Future<void> markConversationAsRead(String conversationId) async {
-    _acknowledgedMatchConvIds.add(conversationId);
+    final addedAck = _acknowledgedMatchConvIds.add(conversationId);
     bool changed = false;
     _myConversations = _myConversations.map((c) {
       if (c.id == conversationId && c.unreadCount > 0) {
@@ -939,14 +1063,24 @@ class AppProvider extends ChangeNotifier {
       }
       return c;
     }).toList();
-    if (changed) {
+    if (changed || addedAck) {
       final prefs = await SharedPreferences.getInstance();
-      unawaited(
-        prefs.setString(
-          _kCachedChats,
-          jsonEncode(_myConversations.map((c) => c.toJson()).toList()),
-        ),
-      );
+      if (changed) {
+        unawaited(
+          prefs.setString(
+            _kCachedChats,
+            jsonEncode(_myConversations.map((c) => c.toJson()).toList()),
+          ),
+        );
+      }
+      if (addedAck) {
+        unawaited(
+          prefs.setStringList(
+            _kAcknowledgedMatches,
+            _acknowledgedMatchConvIds.toList(),
+          ),
+        );
+      }
     }
     notifyListeners();
     await api.markConversationRead(conversationId);
@@ -1062,13 +1196,26 @@ class AppProvider extends ChangeNotifier {
 
   Future<void> blockBuddy(String targetUserId) async {
     await api.blockUser(targetUserId);
+    _removeUserLocally(targetUserId);
+    await loadConversations();
+  }
+
+  Future<void> reportUserProfile(
+    String targetUserId, {
+    required String reason,
+  }) async {
+    await api.reportUser(targetUserId, reason: reason);
+    _removeUserLocally(targetUserId);
+    await loadConversations();
+  }
+
+  void _removeUserLocally(String targetUserId) {
     _discoverFeed = _discoverFeed.where((u) => u.id != targetUserId).toList();
     _freeTonightPlayers =
         _freeTonightPlayers.where((u) => u.id != targetUserId).toList();
     _likesYou = _likesYou.where((u) => u.id != targetUserId).toList();
     _matches = _matches.where((m) => m.partner.id != targetUserId).toList();
     notifyListeners();
-    await loadConversations();
   }
 
   Future<void> reportGroupSquad(String groupId, {required String reason}) async {

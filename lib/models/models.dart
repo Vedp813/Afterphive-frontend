@@ -3,56 +3,111 @@ import 'package:intl/intl.dart';
 class CityOption {
   final String city;
   final String country;
+  final List<String> aliases;
   final List<String> areas;
 
   const CityOption({
     required this.city,
     required this.country,
+    this.aliases = const [],
     this.areas = const [],
   });
 
   factory CityOption.fromJson(Map<String, dynamic> json) {
+    final cityStr = (json['city'] ?? '').toString();
+    final rawAliases = (json['aliases'] as List<dynamic>? ?? [])
+        .map((e) => e.toString())
+        .toList();
+    // Merge built-in aliases if server payload omitted them
+    final fallbackMatch = fallbackList
+        .where((f) => f.city.toLowerCase() == cityStr.toLowerCase())
+        .firstOrNull;
+    final mergedAliases = <String>{
+      ...rawAliases,
+      ...?fallbackMatch?.aliases,
+    }.toList();
     return CityOption(
-      city: (json['city'] ?? '').toString(),
+      city: cityStr,
       country: (json['country'] ?? '').toString(),
+      aliases: mergedAliases,
       areas: (json['areas'] as List<dynamic>? ?? [])
           .map((e) => e.toString())
           .toList(),
     );
   }
 
+  bool matchesQuery(String lowerQuery) {
+    if (lowerQuery.isEmpty) return true;
+    return city.toLowerCase().contains(lowerQuery) ||
+        country.toLowerCase().contains(lowerQuery) ||
+        aliases.any((al) => al.toLowerCase().contains(lowerQuery)) ||
+        areas.any((a) => a.toLowerCase().contains(lowerQuery));
+  }
+
+  /// Canonicalizes typed city / alias / neighborhood input (e.g. "blr" -> "Bengaluru", "indiranagar" -> "Bengaluru · Indiranagar").
+  static String normalizeCityInput(
+    String raw, [
+    List<CityOption> catalog = fallbackList,
+  ]) {
+    final cleaned = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (cleaned.isEmpty) return 'Bengaluru';
+    final lower = cleaned.toLowerCase();
+    for (final c in catalog) {
+      if (c.city.toLowerCase() == lower ||
+          c.aliases.any((al) => al.toLowerCase() == lower)) {
+        return c.city;
+      }
+      for (final area in c.areas) {
+        if (area.toLowerCase() == lower ||
+            '${c.city} · $area'.toLowerCase() == lower ||
+            '${c.city}, $area'.toLowerCase() == lower) {
+          return '${c.city} · $area';
+        }
+      }
+    }
+    if (cleaned == cleaned.toLowerCase()) {
+      return cleaned
+          .split(' ')
+          .map((w) => w.isEmpty
+              ? w
+              : '${String.fromCharCode(w.runes.first).toUpperCase()}${String.fromCharCodes(w.runes.skip(1)).toLowerCase()}')
+          .join(' ');
+    }
+    return cleaned;
+  }
+
   static const List<CityOption> fallbackList = [
-    CityOption(city: 'Bengaluru', country: 'India', areas: ['Indiranagar', 'Koramangala', 'HSR Layout', 'Whitefield', 'JP Nagar', 'Jayanagar', 'Malleswaram']),
-    CityOption(city: 'Mumbai', country: 'India', areas: ['Bandra', 'Andheri', 'Powai', 'Juhu', 'Colaba']),
-    CityOption(city: 'Pune', country: 'India', areas: ['Koregaon Park', 'Baner', 'Viman Nagar', 'Kothrud']),
-    CityOption(city: 'Delhi NCR', country: 'India', areas: ['Hauz Khas', 'Saket', 'Connaught Place', 'Gurugram', 'Noida']),
-    CityOption(city: 'Hyderabad', country: 'India', areas: ['Jubilee Hills', 'Gachibowli', 'HITEC City', 'Banjara Hills']),
-    CityOption(city: 'Ahmedabad', country: 'India', areas: ['Navrangpura', 'Prahlad Nagar', 'Bodakdev', 'SG Highway']),
-    CityOption(city: 'Chennai', country: 'India', areas: ['Adyar', 'Anna Nagar', 'Besant Nagar', 'OMR']),
-    CityOption(city: 'Kolkata', country: 'India', areas: ['Salt Lake', 'Ballygunge', 'New Town']),
-    CityOption(city: 'Chandigarh', country: 'India', areas: ['Sector 17', 'Sector 35']),
+    CityOption(city: 'Bengaluru', country: 'India', aliases: ['bangalore', 'blr', 'banglore'], areas: ['Indiranagar', 'Koramangala', 'HSR Layout', 'Whitefield', 'JP Nagar', 'Jayanagar', 'Malleswaram']),
+    CityOption(city: 'Mumbai', country: 'India', aliases: ['bombay', 'navi mumbai', 'thane'], areas: ['Bandra', 'Andheri', 'Powai', 'Juhu', 'Colaba']),
+    CityOption(city: 'Pune', country: 'India', aliases: ['poona'], areas: ['Koregaon Park', 'Baner', 'Viman Nagar', 'Kothrud']),
+    CityOption(city: 'Delhi NCR', country: 'India', aliases: ['delhi', 'new delhi', 'gurgaon', 'gurugram', 'noida'], areas: ['Hauz Khas', 'Saket', 'Connaught Place', 'Gurugram', 'Noida']),
+    CityOption(city: 'Hyderabad', country: 'India', aliases: ['hyd', 'secunderabad'], areas: ['Jubilee Hills', 'Gachibowli', 'HITEC City', 'Banjara Hills']),
+    CityOption(city: 'Ahmedabad', country: 'India', aliases: ['amdavad', 'gandhinagar'], areas: ['Navrangpura', 'Prahlad Nagar', 'Bodakdev', 'SG Highway']),
+    CityOption(city: 'Chennai', country: 'India', aliases: ['madras'], areas: ['Adyar', 'Anna Nagar', 'Besant Nagar', 'OMR']),
+    CityOption(city: 'Kolkata', country: 'India', aliases: ['calcutta'], areas: ['Salt Lake', 'Ballygunge', 'New Town']),
+    CityOption(city: 'Chandigarh', country: 'India', aliases: ['mohali', 'panchkula'], areas: ['Sector 17', 'Sector 35']),
     CityOption(city: 'Jaipur', country: 'India', areas: ['C-Scheme', 'Malviya Nagar']),
-    CityOption(city: 'Kochi', country: 'India', areas: ['Panampilly Nagar', 'Fort Kochi']),
-    CityOption(city: 'Goa', country: 'India', areas: ['Panjim', 'Assagao', 'Anjuna']),
+    CityOption(city: 'Kochi', country: 'India', aliases: ['cochin', 'ernakulam'], areas: ['Panampilly Nagar', 'Fort Kochi']),
+    CityOption(city: 'Goa', country: 'India', aliases: ['panaji', 'panjim'], areas: ['Panjim', 'Assagao', 'Anjuna']),
     CityOption(city: 'Surat', country: 'India', areas: ['Vesu', 'Adajan']),
-    CityOption(city: 'Vadodara', country: 'India', areas: ['Alkapuri', 'Gotri']),
-    CityOption(city: 'New York', country: 'USA', areas: ['Manhattan', 'Brooklyn', 'Williamsburg', 'Jersey City']),
-    CityOption(city: 'San Francisco', country: 'USA', areas: ['Marina', 'Mission', 'SoMa', 'Palo Alto', 'San Jose']),
-    CityOption(city: 'Seattle', country: 'USA', areas: ['Capitol Hill', 'Ballard', 'Bellevue']),
-    CityOption(city: 'Los Angeles', country: 'USA', areas: ['Santa Monica', 'Venice', 'Culver City']),
-    CityOption(city: 'Austin', country: 'USA', areas: ['Zilker', 'East Austin', 'Downtown']),
+    CityOption(city: 'Vadodara', country: 'India', aliases: ['baroda'], areas: ['Alkapuri', 'Gotri']),
+    CityOption(city: 'New York', country: 'USA', aliases: ['nyc', 'manhattan', 'brooklyn', 'jersey city'], areas: ['Manhattan', 'Brooklyn', 'Williamsburg', 'Jersey City']),
+    CityOption(city: 'San Francisco', country: 'USA', aliases: ['sf', 'bay area', 'san jose', 'palo alto', 'oakland', 'berkeley'], areas: ['Marina', 'Mission', 'SoMa', 'Palo Alto', 'San Jose']),
+    CityOption(city: 'Seattle', country: 'USA', aliases: ['bellevue', 'redmond'], areas: ['Capitol Hill', 'Ballard', 'Bellevue']),
+    CityOption(city: 'Los Angeles', country: 'USA', aliases: ['la', 'santa monica', 'irvine'], areas: ['Santa Monica', 'Venice', 'Culver City']),
+    CityOption(city: 'Austin', country: 'USA', aliases: ['atx'], areas: ['Zilker', 'East Austin', 'Downtown']),
     CityOption(city: 'Chicago', country: 'USA', areas: ['Lincoln Park', 'West Loop']),
-    CityOption(city: 'Boston', country: 'USA', areas: ['Back Bay', 'Cambridge', 'Somerville']),
-    CityOption(city: 'Toronto', country: 'Canada', areas: ['Downtown', 'High Park', 'Liberty Village', 'Mississauga']),
-    CityOption(city: 'Vancouver', country: 'Canada', areas: ['Kitsilano', 'Mount Pleasant', 'Yaletown']),
-    CityOption(city: 'Waterloo', country: 'Canada', areas: ['Uptown Waterloo', 'Kitchener']),
-    CityOption(city: 'Montreal', country: 'Canada', areas: ['Plateau', 'Mile End']),
+    CityOption(city: 'Boston', country: 'USA', aliases: ['cambridge'], areas: ['Back Bay', 'Cambridge', 'Somerville']),
+    CityOption(city: 'Toronto', country: 'Canada', aliases: ['gta', 'mississauga', 'brampton', 'markham'], areas: ['Downtown', 'High Park', 'Liberty Village', 'Mississauga']),
+    CityOption(city: 'Vancouver', country: 'Canada', aliases: ['burnaby', 'surrey', 'richmond'], areas: ['Kitsilano', 'Mount Pleasant', 'Yaletown']),
+    CityOption(city: 'Waterloo', country: 'Canada', aliases: ['kitchener', 'kw'], areas: ['Uptown Waterloo', 'Kitchener']),
+    CityOption(city: 'Montreal', country: 'Canada', aliases: ['mtl'], areas: ['Plateau', 'Mile End']),
     CityOption(city: 'London', country: 'UK', areas: ['Shoreditch', 'Clapham', 'Islington', 'Camden']),
     CityOption(city: 'Dublin', country: 'Ireland', areas: ['Grand Canal', 'Ranelagh']),
     CityOption(city: 'Berlin', country: 'Germany', areas: ['Kreuzberg', 'Mitte']),
     CityOption(city: 'Amsterdam', country: 'Netherlands', areas: ['De Pijp', 'Jordaan']),
     CityOption(city: 'Dubai', country: 'UAE', areas: ['Dubai Marina', 'JLT', 'Downtown']),
-    CityOption(city: 'Singapore', country: 'Singapore', areas: ['Tiong Bahru', 'East Coast', 'Marina Bay']),
+    CityOption(city: 'Singapore', country: 'Singapore', aliases: ['sg'], areas: ['Tiong Bahru', 'East Coast', 'Marina Bay']),
     CityOption(city: 'Sydney', country: 'Australia', areas: ['Surry Hills', 'Bondi', 'Newtown']),
     CityOption(city: 'Melbourne', country: 'Australia', areas: ['Fitzroy', 'St Kilda', 'Carlton']),
   ];
@@ -218,17 +273,22 @@ class HobbyCatalog {
         if (item.name.toLowerCase() == lower) return item.name;
       }
     }
-    final capped = collapsed.length > maxCustomHobbyLength
-        ? collapsed.substring(0, maxCustomHobbyLength).trim()
+    final runes = collapsed.runes.toList();
+    final capped = runes.length > maxCustomHobbyLength
+        ? String.fromCharCodes(runes.take(maxCustomHobbyLength)).trim()
         : collapsed;
     if (capped.isEmpty) return '';
     return capped.split(' ').map((w) {
       if (w.isEmpty) return w;
-      if ((w == w.toUpperCase() && w.length <= 4) ||
+      final wRunes = w.runes.toList();
+      if ((w == w.toUpperCase() && wRunes.length <= 4) ||
           w.contains(RegExp(r'\d'))) {
         return w;
       }
-      return '${w[0].toUpperCase()}${w.substring(1).toLowerCase()}';
+      final firstChar = String.fromCharCode(wRunes.first).toUpperCase();
+      final restChars =
+          String.fromCharCodes(wRunes.skip(1)).toLowerCase();
+      return '$firstChar$restChars';
     }).join(' ');
   }
 }
@@ -1059,6 +1119,7 @@ class ChatMessage {
   final String text;
   final MeetupPlan? plan;
   final String createdAt;
+  final String? clientMessageId;
   final bool isPendingSync;
 
   const ChatMessage({
@@ -1071,6 +1132,7 @@ class ChatMessage {
     required this.text,
     this.plan,
     required this.createdAt,
+    this.clientMessageId,
     this.isPendingSync = false,
   });
 
@@ -1087,6 +1149,7 @@ class ChatMessage {
           ? MeetupPlan.fromJson(json['plan'] as Map<String, dynamic>)
           : null,
       createdAt: (json['created_at'] ?? '').toString(),
+      clientMessageId: json['client_message_id']?.toString(),
     );
   }
 }

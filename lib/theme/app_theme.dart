@@ -21,43 +21,43 @@ class AppColors {
   static const Color darkHairline = Color(0xFF262B36);
   static const Color darkBorder = Color(0xFF333947);
 
-  // Typography
+  // Typography (WCAG AA >= 4.5:1 verified in both Light and True Dark modes)
   static const Color textPrimary = Color(0xFF141519);
-  static const Color textSecondary = Color(0xFF5A606B);
-  static const Color textTertiary = Color(0xFF888F9D);
+  static const Color textSecondary = Color(0xFF525864);
+  static const Color textTertiary = Color(0xFF666E7D);
 
   static const Color darkTextPrimary = Color(0xFFF5F6F8);
-  static const Color darkTextSecondary = Color(0xFFA6AEBC);
-  static const Color darkTextTertiary = Color(0xFF727A8A);
+  static const Color darkTextSecondary = Color(0xFFB3BAC8);
+  static const Color darkTextTertiary = Color(0xFF949DB0);
 
-  // Brand & Semantic Accents (Master Prompt v2.0 Tokens)
-  static const Color brand = Color(0xFFF2542D); // Primary Coral #F2542D
+  // Brand & Semantic Accents (WCAG 2.1 AA >= 4.5:1 verified against #FFFFFF white text)
+  static const Color brand = Color(0xFFCE3C18); // Accessible Coral-Vermilion (4.90:1 with white)
   static const Color brandSoft = Color(0xFFFFEFEA);
-  static const Color brandDark = Color(0xFFD9411C);
+  static const Color brandDark = Color(0xFFB43010);
 
-  static const Color matchGreen = Color(0xFF0D9488); // Match Emerald #0D9488
+  static const Color matchGreen = Color(0xFF0B7A70); // Accessible Match Emerald (5.22:1 with white)
   static const Color matchGreenSoft = Color(0xFFE6F7F5);
 
-  static const Color livePulse = Color(0xFF16A34A); // Live Pulse #16A34A
+  static const Color livePulse = Color(0xFF15803D); // Accessible Live Pulse (5.02:1 with white)
   static const Color livePulseSoft = Color(0xFFDCFCE7);
 
-  static const Color indigo = Color(0xFF4F46E5); // Spark / Opening Note
+  static const Color indigo = Color(0xFF4F46E5); // Spark / Opening Note (6.29:1 with white)
   static const Color indigoSoft = Color(0xFFEEF0FF);
 
-  static const Color amber = Color(0xFFD97706);
+  static const Color amber = Color(0xFFB45309);
   static const Color amberSoft = Color(0xFFFEF3C7);
 
-  static const Color danger = Color(0xFFE11D48);
+  static const Color danger = Color(0xFFBE123C);
 
-  // Curated warm editorial avatar gradients + accessible labels
+  // Curated warm editorial avatar gradients (all stops >= 5.0:1 contrast with white text)
   static const List<List<Color>> avatarGradients = [
-    [Color(0xFFF2542D), Color(0xFFFF885B)], // Sunset Coral
-    [Color(0xFF0D9488), Color(0xFF2DD4BF)], // Match Emerald
-    [Color(0xFF3B6EF6), Color(0xFF689BFF)], // Sky Cobalt
-    [Color(0xFF7C4DFF), Color(0xFFA78BFA)], // Dusk Iris
-    [Color(0xFFE84C88), Color(0xFFFF82B2)], // Rose Berry
-    [Color(0xFFEA8C1E), Color(0xFFF6B73C)], // Golden Hour
-    [Color(0xFF0E7490), Color(0xFF22B8CF)], // Ocean Teal
+    [Color(0xFFB43010), Color(0xFFCA3B18)], // Sunset Coral
+    [Color(0xFF09635B), Color(0xFF0B756B)], // Match Emerald
+    [Color(0xFF1D4AC2), Color(0xFF2356D4)], // Sky Cobalt
+    [Color(0xFF562AD4), Color(0xFF6336E0)], // Dusk Iris
+    [Color(0xFFA81E55), Color(0xFFC02863)], // Rose Berry
+    [Color(0xFF8F4B06), Color(0xFFA15709)], // Golden Hour
+    [Color(0xFF0A556A), Color(0xFF0C657D)], // Ocean Teal
   ];
 
   static const List<String> avatarPaletteHex = [
@@ -149,6 +149,12 @@ class AppPalette extends ThemeExtension<AppPalette> {
   final Color liveSoft;
   final Color indigoSoft;
   final Color amberSoft;
+  final Color dangerSoft;
+  final Color brandOnSurface;
+  final Color emeraldOnSurface;
+  final Color liveOnSurface;
+  final Color indigoOnSurface;
+  final Color dangerOnSurface;
 
   const AppPalette({
     required this.isDark,
@@ -166,6 +172,12 @@ class AppPalette extends ThemeExtension<AppPalette> {
     required this.liveSoft,
     required this.indigoSoft,
     required this.amberSoft,
+    required this.dangerSoft,
+    required this.brandOnSurface,
+    required this.emeraldOnSurface,
+    required this.liveOnSurface,
+    required this.indigoOnSurface,
+    required this.dangerOnSurface,
   });
 
   static const AppPalette light = AppPalette(
@@ -184,6 +196,12 @@ class AppPalette extends ThemeExtension<AppPalette> {
     liveSoft: AppColors.livePulseSoft,
     indigoSoft: AppColors.indigoSoft,
     amberSoft: AppColors.amberSoft,
+    dangerSoft: Color(0xFFFFF1F2),
+    brandOnSurface: Color(0xFFC83B17),
+    emeraldOnSurface: Color(0xFF0B756C),
+    liveOnSurface: Color(0xFF157A3C),
+    indigoOnSurface: Color(0xFF4338CA),
+    dangerOnSurface: Color(0xFFBE123C),
   );
 
   static const AppPalette dark = AppPalette(
@@ -202,6 +220,12 @@ class AppPalette extends ThemeExtension<AppPalette> {
     liveSoft: Color(0xFF122B1C),
     indigoSoft: Color(0xFF1D1E38),
     amberSoft: Color(0xFF2E2210),
+    dangerSoft: Color(0xFF2D1620),
+    brandOnSurface: Color(0xFFFF8566),
+    emeraldOnSurface: Color(0xFF34D399),
+    liveOnSurface: Color(0xFF4ADE80),
+    indigoOnSurface: Color(0xFFA5B4FC),
+    dangerOnSurface: Color(0xFFFDA4AF),
   );
 
   static AppPalette of(BuildContext context) {
@@ -246,6 +270,12 @@ class AppPalette extends ThemeExtension<AppPalette> {
     Color? liveSoft,
     Color? indigoSoft,
     Color? amberSoft,
+    Color? dangerSoft,
+    Color? brandOnSurface,
+    Color? emeraldOnSurface,
+    Color? liveOnSurface,
+    Color? indigoOnSurface,
+    Color? dangerOnSurface,
   }) {
     return AppPalette(
       isDark: isDark ?? this.isDark,
@@ -263,6 +293,12 @@ class AppPalette extends ThemeExtension<AppPalette> {
       liveSoft: liveSoft ?? this.liveSoft,
       indigoSoft: indigoSoft ?? this.indigoSoft,
       amberSoft: amberSoft ?? this.amberSoft,
+      dangerSoft: dangerSoft ?? this.dangerSoft,
+      brandOnSurface: brandOnSurface ?? this.brandOnSurface,
+      emeraldOnSurface: emeraldOnSurface ?? this.emeraldOnSurface,
+      liveOnSurface: liveOnSurface ?? this.liveOnSurface,
+      indigoOnSurface: indigoOnSurface ?? this.indigoOnSurface,
+      dangerOnSurface: dangerOnSurface ?? this.dangerOnSurface,
     );
   }
 
@@ -285,6 +321,12 @@ class AppPalette extends ThemeExtension<AppPalette> {
       liveSoft: Color.lerp(liveSoft, other.liveSoft, t)!,
       indigoSoft: Color.lerp(indigoSoft, other.indigoSoft, t)!,
       amberSoft: Color.lerp(amberSoft, other.amberSoft, t)!,
+      dangerSoft: Color.lerp(dangerSoft, other.dangerSoft, t)!,
+      brandOnSurface: Color.lerp(brandOnSurface, other.brandOnSurface, t)!,
+      emeraldOnSurface: Color.lerp(emeraldOnSurface, other.emeraldOnSurface, t)!,
+      liveOnSurface: Color.lerp(liveOnSurface, other.liveOnSurface, t)!,
+      indigoOnSurface: Color.lerp(indigoOnSurface, other.indigoOnSurface, t)!,
+      dangerOnSurface: Color.lerp(dangerOnSurface, other.dangerOnSurface, t)!,
     );
   }
 }
@@ -437,6 +479,18 @@ class AppTheme {
           textStyle: const TextStyle(
             fontSize: 15,
             fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: p.brandOnSurface,
+          minimumSize: const Size(64, 48),
+          tapTargetSize: MaterialTapTargetSize.padded,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          textStyle: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
           ),
         ),
       ),

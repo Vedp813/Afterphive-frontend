@@ -80,7 +80,7 @@ class _GoogleGPainter extends CustomPainter {
 /// Decodes and caches compressed base64 data-URI photos with bounded GPU decode width (`cacheWidth`)
 /// so 120fps Impeller swiping never re-decodes or bloats texture memory.
 class ProfilePhotoImage extends StatelessWidget {
-  static final Map<int, Uint8List> _byteCache = <int, Uint8List>{};
+  static final Map<String, Uint8List> _byteCache = <String, Uint8List>{};
 
   final String photoData;
   final BoxFit fit;
@@ -100,8 +100,7 @@ class ProfilePhotoImage extends StatelessWidget {
   });
 
   static Uint8List? _decodeDataUri(String uri) {
-    final key = uri.hashCode;
-    final cached = _byteCache[key];
+    final cached = _byteCache[uri];
     if (cached != null) return cached;
     final commaIdx = uri.indexOf(',');
     if (commaIdx < 0 || commaIdx >= uri.length - 1) return null;
@@ -110,7 +109,7 @@ class ProfilePhotoImage extends StatelessWidget {
       if (_byteCache.length > 80) {
         _byteCache.remove(_byteCache.keys.first);
       }
-      _byteCache[key] = bytes;
+      _byteCache[uri] = bytes;
       return bytes;
     } catch (_) {
       return null;
@@ -229,6 +228,11 @@ class UserAvatar extends StatelessWidget {
     this.hobbyForGroup,
   });
 
+  static String _firstRuneUpper(String s) {
+    if (s.isEmpty) return '';
+    return String.fromCharCode(s.runes.first).toUpperCase();
+  }
+
   String get _initials {
     final parts = name
         .trim()
@@ -237,9 +241,9 @@ class UserAvatar extends StatelessWidget {
         .toList();
     if (parts.isEmpty) return 'AP';
     if (parts.length == 1) {
-      return parts.first.substring(0, 1).toUpperCase();
+      return _firstRuneUpper(parts.first);
     }
-    return (parts.first[0] + parts.last[0]).toUpperCase();
+    return _firstRuneUpper(parts.first) + _firstRuneUpper(parts.last);
   }
 
   @override
@@ -368,7 +372,7 @@ class HobbyPill extends StatelessWidget {
       border = null;
     } else if (isShared) {
       bg = palette.emeraldSoft;
-      fg = AppColors.matchGreen;
+      fg = palette.emeraldOnSurface;
       border = Border.all(
         color: AppColors.matchGreen.withValues(alpha: 0.30),
       );
@@ -401,7 +405,7 @@ class HobbyPill extends StatelessWidget {
             size: compact ? 14 : 16,
             color: isSelected
                 ? Colors.white
-                : (isShared ? AppColors.matchGreen : palette.textSecondary),
+                : (isShared ? palette.emeraldOnSurface : palette.textSecondary),
           ),
           const SizedBox(width: 6),
           Flexible(
@@ -786,12 +790,13 @@ Future<bool> showNotificationPrimerSheet(BuildContext context) async {
   final res = await showModalBottomSheet<bool>(
     context: context,
     useSafeArea: true,
+    isScrollControlled: true,
     backgroundColor: palette.card,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
     ),
     builder: (ctx) => SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -813,9 +818,9 @@ Future<bool> showNotificationPrimerSheet(BuildContext context) async {
                 shape: BoxShape.circle,
               ),
               alignment: Alignment.center,
-              child: const Icon(
+              child: Icon(
                 Icons.notifications_active_outlined,
-                color: AppColors.brand,
+                color: palette.brandOnSurface,
                 size: 28,
               ),
             ),
@@ -888,12 +893,13 @@ Future<String?> showUgcReportReasonSheet(
   return showModalBottomSheet<String>(
     context: context,
     useSafeArea: true,
+    isScrollControlled: true,
     backgroundColor: palette.card,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
     ),
     builder: (ctx) => SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -928,9 +934,9 @@ Future<String?> showUgcReportReasonSheet(
               (r) => ListTile(
                 minVerticalPadding: 12,
                 contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-                leading: const Icon(
+                leading: Icon(
                   Icons.flag_outlined,
-                  color: AppColors.danger,
+                  color: palette.dangerOnSurface,
                   size: 20,
                 ),
                 title: Text(

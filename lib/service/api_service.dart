@@ -9,11 +9,11 @@ class ApiException implements Exception {
   final int statusCode;
   final bool isOffline;
 
-  const ApiException(
-    this.message, {
+  ApiException(
+    String rawMessage, {
     this.statusCode = 0,
     this.isOffline = false,
-  });
+  }) : message = ApiService.sanitizeUserMessage(rawMessage);
 
   @override
   String toString() => message;
@@ -82,11 +82,14 @@ class ApiService {
   }
 
   /// Strips any internal hostnames or URLs from error strings so production UI never leaks server details.
-  static String _sanitizeUserMessage(String raw) {
-    if (raw.contains('onrender.com') ||
-        raw.contains('Server Settings') ||
-        raw.contains('http://') ||
-        raw.contains('https://')) {
+  static String sanitizeUserMessage(String raw) {
+    final lower = raw.toLowerCase();
+    if (lower.contains('onrender.com') ||
+        lower.contains('server settings') ||
+        lower.contains('http://') ||
+        lower.contains('https://') ||
+        lower.contains('127.0.0.1') ||
+        lower.contains('localhost')) {
       return 'Connection interrupted. Please check your internet and try again.';
     }
     return raw;
@@ -100,11 +103,11 @@ class ApiService {
     bool allowRetry = true,
     Duration? timeoutOverride,
   }) async {
-    final uri = Uri.parse('$_baseUrl$path');
     final timeout = timeoutOverride ?? apiTimeout;
     late http.Response resp;
 
     try {
+      final uri = Uri.parse('$_baseUrl$path');
       switch (method) {
         case 'GET':
           resp = await http
@@ -135,10 +138,10 @@ class ApiService {
               .timeout(timeout);
           break;
         default:
-          throw const ApiException('Unsupported action');
+          throw ApiException('Unsupported action');
       }
     } catch (_) {
-      throw const ApiException(
+      throw ApiException(
         'You appear to be offline. Check your connection and try again.',
         isOffline: true,
       );
@@ -202,27 +205,35 @@ class ApiService {
     String errMsg = 'Something went wrong. Please try again.';
     final detail = decoded['detail'];
     if (detail is String && detail.isNotEmpty) {
-      errMsg = _sanitizeUserMessage(detail);
+      errMsg = sanitizeUserMessage(detail);
     } else if (detail is List && detail.isNotEmpty) {
       final first = detail.first;
       if (first is Map && first['msg'] != null) {
-        errMsg = _sanitizeUserMessage(first['msg'].toString());
+        errMsg = sanitizeUserMessage(first['msg'].toString());
       }
     }
     throw ApiException(errMsg, statusCode: resp.statusCode);
   }
 
   Future<bool> _tryRefresh() async {
+    late http.Response resp;
     try {
       final uri = Uri.parse('$_baseUrl/auth/token/refresh-jwt');
-      final resp = await http
+      resp = await http
           .post(
             uri,
             headers: _headers(auth: false),
             body: jsonEncode({'refresh_token': _refreshToken}),
           )
-          .timeout(const Duration(seconds: 12));
-      if (resp.statusCode == 200) {
+          .timeout(apiTimeout);
+    } catch (_) {
+      throw ApiException(
+        'AfterPhive is reconnecting — please try again in a moment.',
+        isOffline: true,
+      );
+    }
+    if (resp.statusCode == 200) {
+      try {
         final data = jsonDecode(resp.body) as Map<String, dynamic>;
         final newAccess = (data['access_token'] ?? '').toString();
         final newRefresh = (data['refresh_token'] ?? '').toString();
@@ -232,8 +243,15 @@ class ApiService {
           onTokensRefreshed?.call(_accessToken!, _refreshToken ?? '');
           return true;
         }
-      }
-    } catch (_) {}
+      } catch (_) {}
+    }
+    if (resp.statusCode >= 500) {
+      throw ApiException(
+        'AfterPhive is reconnecting — please try again in a moment.',
+        statusCode: resp.statusCode,
+        isOffline: true,
+      );
+    }
     return false;
   }
 
@@ -371,11 +389,7 @@ class ApiService {
     } catch (_) {}
     final q = (query ?? '').trim().toLowerCase();
     if (q.isEmpty) return CityOption.fallbackList;
-    return CityOption.fallbackList.where((c) {
-      return c.city.toLowerCase().contains(q) ||
-          c.country.toLowerCase().contains(q) ||
-          c.areas.any((a) => a.toLowerCase().contains(q));
-    }).toList();
+    return CityOption.fallbackList.where((c) => c.matchesQuery(q)).toList();
   }
 
   Future<UserProfile> updateProfile(Map<String, dynamic> patch) async {
@@ -712,8 +726,19 @@ class ApiService {
     return ChatMessage.fromJson(data);
   }
 
+  Future<Map<String, dynamic>> fetchGamePass(String shortCode) async {
+    return _request(
+      'GET',
+      '/plans/${Uri.encodeComponent(shortCode.trim())}',
+      auth: false,
+    );
+  }
+
   Future<Map<String, dynamic>> rsvpByShortCode(String shortCode) async {
-    return _request('POST', '/plans/$shortCode/rsvp');
+    return _request(
+      'POST',
+      '/plans/${Uri.encodeComponent(shortCode.trim())}/rsvp',
+    );
   }
 
   Future<ChatMessage> vouchPlanAttendance({

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -19,10 +20,13 @@ class GroupsScreen extends StatefulWidget {
 
 class _GroupsScreenState extends State<GroupsScreen> {
   String _hobbyFilter = 'All';
+  bool _showAllInvites = false;
   final _searchCtrl = TextEditingController();
+  Timer? _searchDebounce;
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchCtrl.dispose();
     super.dispose();
   }
@@ -37,6 +41,19 @@ class _GroupsScreenState extends State<GroupsScreen> {
     provider.loadPendingGroupInvites();
   }
 
+  void _onSearchChanged(String _) {
+    setState(() {});
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 320), () {
+      if (mounted) {
+        context.read<AppProvider>().loadPublicGroups(
+              hobby: _hobbyFilter,
+              query: _searchCtrl.text,
+            );
+      }
+    });
+  }
+
   Future<void> _handleBeaconTap(
     BuildContext context,
     TonightBeacon beacon,
@@ -48,6 +65,18 @@ class _GroupsScreenState extends State<GroupsScreen> {
         actionLabel: 'claim a court spot tonight',
       );
       if (!upgraded || !context.mounted) return;
+    }
+    if (beacon.isRsvped) {
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => ChatRoomScreen(
+            conversationId: beacon.conversationId,
+            fallbackTitle: beacon.groupTitle,
+            fallbackEmoji: beacon.emoji,
+          ),
+        ),
+      );
+      return;
     }
     try {
       HapticFeedback.mediumImpact();
@@ -82,24 +111,6 @@ class _GroupsScreenState extends State<GroupsScreen> {
       );
       return;
     }
-    final me = provider.currentUser;
-    final myHobbies = me?.hobbies ?? [];
-    final titleCtrl = TextEditingController();
-    final hobbyCtrl = TextEditingController(
-      text: myHobbies.isNotEmpty ? myHobbies.first : 'Badminton',
-    );
-    final venueCtrl = TextEditingController();
-    final descCtrl = TextEditingController();
-    String selectedCity = me?.city ?? 'Bengaluru';
-    DateTime selectedDateTime = StructuredSchedulePicker.defaultEveningSlot();
-    String recurrenceRule = 'Weekdays';
-    int visibilityIdx = 0; // 0 = Public, 1 = Private
-    int maxSpots = 16;
-    final selectedBuddyIds = <String>{};
-
-    // Anti-spam guarantee: ONLY true mutual matches are shown, sending opt-in invites!
-    final mutualMatches = provider.matches;
-
     showModalBottomSheet<void>(
       context: context,
       useSafeArea: true,
@@ -108,329 +119,27 @@ class _GroupsScreenState extends State<GroupsScreen> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheetState) => SafeArea(
-          child: SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(
-              20,
-              14,
-              20,
-              MediaQuery.viewInsetsOf(ctx).bottom + 24,
+      builder: (_) => _CreateGroupSheet(
+        onCreated: (created, invitedCount) {
+          if (!mounted) return;
+          if (invitedCount > 0) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  'Squad created! Sent opt-in invite(s) to $invitedCount match(es).',
+                ),
+              ),
+            );
+          }
+          Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => ChatRoomScreen(
+                conversationId: created.id,
+                initialConversation: created,
+              ),
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: palette.border,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  'Create a Squad',
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.4,
-                    color: palette.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 14),
-
-                SegmentedControlBar(
-                  labels: const ['Public Squad', 'Private Friends'],
-                  selectedIndex: visibilityIdx,
-                  onChanged: (i) => setSheetState(() => visibilityIdx = i),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  visibilityIdx == 0
-                      ? 'Local players interested in this activity can discover and join.'
-                      : 'Invite-only squad for you and your accepted mutual matches.',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: palette.textSecondary,
-                  ),
-                ),
-
-                const SizedBox(height: 14),
-                TextField(
-                  controller: titleCtrl,
-                  textCapitalization: TextCapitalization.words,
-                  decoration: const InputDecoration(
-                    hintText: 'Squad name (e.g. Indiranagar Badminton Doubles)',
-                    prefixIcon: Icon(Icons.groups_2_outlined),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: hobbyCtrl,
-                  textCapitalization: TextCapitalization.words,
-                  decoration: const InputDecoration(
-                    hintText: 'Sport or hobby',
-                    prefixIcon: Icon(Icons.sports_tennis_rounded),
-                  ),
-                ),
-                if (myHobbies.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: myHobbies.take(5).map((h) {
-                      return HobbyPill(
-                        label: h,
-                        compact: true,
-                        isSelected:
-                            hobbyCtrl.text.toLowerCase() == h.toLowerCase(),
-                        onTap: () => setSheetState(() => hobbyCtrl.text = h),
-                      );
-                    }).toList(),
-                  ),
-                ],
-                const SizedBox(height: 12),
-
-                // Normalized CityPicker selector (zero free-text city typos!)
-                Semantics(
-                  button: true,
-                  label: 'Squad city $selectedCity. Tap to change city',
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(14),
-                    onTap: () async {
-                      final picked = await showCityPickerSheet(
-                        ctx,
-                        currentCity: selectedCity,
-                      );
-                      if (picked != null && picked.trim().isNotEmpty) {
-                        setSheetState(() => selectedCity = picked.trim());
-                      }
-                    },
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: 52),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 14,
-                        ),
-                        decoration: BoxDecoration(
-                          color: palette.subtle,
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.location_city_rounded,
-                              size: 20,
-                              color: palette.textSecondary,
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                selectedCity,
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w600,
-                                  color: palette.textPrimary,
-                                ),
-                              ),
-                            ),
-                            const Text(
-                              'Change',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.brand,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-
-                const SizedBox(height: 12),
-                TextField(
-                  controller: venueCtrl,
-                  textCapitalization: TextCapitalization.words,
-                  decoration: const InputDecoration(
-                    hintText: 'Venue / Court / Park (e.g. Smash Arena Court 2)',
-                    prefixIcon: Icon(Icons.place_outlined),
-                  ),
-                ),
-
-                const SizedBox(height: 16),
-                StructuredSchedulePicker(
-                  selectedDateTime: selectedDateTime,
-                  onDateTimeChanged: (dt) =>
-                      setSheetState(() => selectedDateTime = dt),
-                  showRecurrence: true,
-                  recurrenceRule: recurrenceRule,
-                  onRecurrenceChanged: (rec) =>
-                      setSheetState(() => recurrenceRule = rec),
-                ),
-
-                const SizedBox(height: 14),
-                Text(
-                  'Squad Capacity',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: palette.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [4, 8, 12, 16, 24].map((cap) {
-                    final active = maxSpots == cap;
-                    return ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: 48),
-                      child: ChoiceChip(
-                        label: Text('$cap spots'),
-                        selected: active,
-                        showCheckmark: false,
-                        selectedColor: AppColors.brand,
-                        backgroundColor: palette.subtle,
-                        side: BorderSide.none,
-                        labelStyle: TextStyle(
-                          fontSize: 13,
-                          fontWeight:
-                              active ? FontWeight.w700 : FontWeight.w500,
-                          color: active ? Colors.white : palette.textPrimary,
-                        ),
-                        onSelected: (_) => setSheetState(() => maxSpots = cap),
-                      ),
-                    );
-                  }).toList(),
-                ),
-
-                const SizedBox(height: 12),
-                TextField(
-                  controller: descCtrl,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                    hintText: 'Short note (e.g. Intermediate doubles, we split courts!)',
-                  ),
-                ),
-
-                if (mutualMatches.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  Text(
-                    'Send opt-in squad invites to mutual matches',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: palette.textSecondary,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: mutualMatches.map((m) {
-                      final active = selectedBuddyIds.contains(m.partner.id);
-                      return ConstrainedBox(
-                        constraints: const BoxConstraints(minHeight: 48),
-                        child: FilterChip(
-                          label: Text(m.partner.name),
-                          selected: active,
-                          showCheckmark: false,
-                          selectedColor: AppColors.brand,
-                          backgroundColor: palette.subtle,
-                          side: BorderSide.none,
-                          labelStyle: TextStyle(
-                            fontSize: 12.8,
-                            fontWeight: FontWeight.w600,
-                            color: active ? Colors.white : palette.textPrimary,
-                          ),
-                          onSelected: (v) {
-                            setSheetState(() {
-                              if (v) {
-                                selectedBuddyIds.add(m.partner.id);
-                              } else {
-                                selectedBuddyIds.remove(m.partner.id);
-                              }
-                            });
-                          },
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                ],
-
-                const SizedBox(height: 18),
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton(
-                    onPressed: () async {
-                      if (titleCtrl.text.trim().length < 2 ||
-                          hobbyCtrl.text.trim().isEmpty) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content:
-                                Text('Please enter a squad name and activity.'),
-                          ),
-                        );
-                        return;
-                      }
-                      try {
-                        final startsAtIso =
-                            selectedDateTime.toUtc().toIso8601String();
-                        final created = await provider.createNewGroup(
-                          title: titleCtrl.text.trim(),
-                          hobby: provider.catalog
-                              .normalizeHobby(hobbyCtrl.text.trim()),
-                          city: selectedCity,
-                          description: descCtrl.text.trim(),
-                          startsAt: startsAtIso,
-                          recurrenceRule: recurrenceRule,
-                          venueName: venueCtrl.text.trim(),
-                          isPublic: visibilityIdx == 0,
-                          maxMembers: maxSpots,
-                          memberIds: selectedBuddyIds.toList(),
-                        );
-                        if (ctx.mounted) Navigator.pop(ctx);
-                        if (mounted) {
-                          if (selectedBuddyIds.isNotEmpty) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  'Squad created! Sent opt-in invite(s) to ${selectedBuddyIds.length} match(es).',
-                                ),
-                              ),
-                            );
-                          }
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => ChatRoomScreen(
-                                conversationId: created.id,
-                                initialConversation: created,
-                              ),
-                            ),
-                          );
-                        }
-                      } catch (e) {
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(e.toString())),
-                          );
-                        }
-                      }
-                    },
-                    child: const Text('Create Squad'),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }
@@ -439,7 +148,25 @@ class _GroupsScreenState extends State<GroupsScreen> {
   Widget build(BuildContext context) {
     final provider = context.watch<AppProvider>();
     final palette = AppPalette.of(context);
-    final groups = provider.publicGroups;
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final filterBarHeight = (36.0 + 16.0 * textScale).clamp(48.0, 74.0);
+    final beaconListHeight = (126.0 + 62.0 * textScale).clamp(182.0, 272.0);
+    final searchQuery = _searchCtrl.text.trim().toLowerCase();
+
+    final groups = provider.publicGroups.where((g) {
+      if (_hobbyFilter != 'All' &&
+          !g.hobby.toLowerCase().contains(_hobbyFilter.toLowerCase())) {
+        return false;
+      }
+      if (searchQuery.isNotEmpty) {
+        final hay =
+            '${g.title} ${g.hobby} ${g.city} ${g.venueName} ${g.description}'
+                .toLowerCase();
+        if (!hay.contains(searchQuery)) return false;
+      }
+      return true;
+    }).toList();
+
     final pendingInvites = provider.pendingGroupInvites;
     final beacons = provider.tonightBeacons;
     final myHobbies = provider.currentUser?.hobbies ?? [];
@@ -454,11 +181,12 @@ class _GroupsScreenState extends State<GroupsScreen> {
     }.toList();
 
     final showBeacons =
-        beacons.isNotEmpty && _hobbyFilter == 'All' && _searchCtrl.text.isEmpty;
+        beacons.isNotEmpty && _hobbyFilter == 'All' && searchQuery.isEmpty;
 
     return Scaffold(
       backgroundColor: palette.canvas,
       floatingActionButton: FloatingActionButton.extended(
+        tooltip: 'Create a new squad',
         backgroundColor: AppColors.brand,
         foregroundColor: Colors.white,
         elevation: 3,
@@ -471,137 +199,204 @@ class _GroupsScreenState extends State<GroupsScreen> {
       ),
       body: SafeArea(
         bottom: false,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 10, 20, 2),
-              child: Text(
-                'Squads',
-                style: TextStyle(
-                  fontSize: 26,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.7,
-                  color: palette.textPrimary,
+        child: RefreshIndicator(
+          color: AppColors.brand,
+          onRefresh: () async {
+            await Future.wait([
+              provider.loadPublicGroups(
+                hobby: _hobbyFilter,
+                query: _searchCtrl.text,
+              ),
+              provider.loadTonightBeacons(),
+              provider.loadPendingGroupInvites(),
+            ]);
+          },
+          child: ListView(
+            cacheExtent: 800,
+            // 120dp bottom padding guarantees + New Group FAB NEVER overlaps the bottom card!
+            padding: const EdgeInsets.only(bottom: 120),
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 10, 20, 2),
+                child: Text(
+                  'Squads',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 26,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.7,
+                    color: palette.textPrimary,
+                  ),
                 ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Text(
-                'Open local hobby groups & evening court slots near you',
-                style: TextStyle(
-                  fontSize: 13.5,
-                  color: palette.textSecondary,
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Text(
+                  'Open local hobby groups & evening court slots near you',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    color: palette.textSecondary,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 12),
+              const SizedBox(height: 12),
 
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: TextField(
-                controller: _searchCtrl,
-                onSubmitted: (_) => _refresh(),
-                onChanged: (_) => setState(() {}),
-                decoration: InputDecoration(
-                  hintText: 'Search badminton, walk, venue, neighborhood...',
-                  prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-                  suffixIcon: _searchCtrl.text.isNotEmpty
-                      ? IconButton(
-                          tooltip: 'Clear search',
-                          constraints: const BoxConstraints(
-                            minWidth: 48,
-                            minHeight: 48,
-                          ),
-                          onPressed: () {
-                            _searchCtrl.clear();
-                            setState(() {});
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: TextField(
+                  controller: _searchCtrl,
+                  onSubmitted: (_) => _refresh(),
+                  onChanged: _onSearchChanged,
+                  decoration: InputDecoration(
+                    hintText: 'Search badminton, walk, venue, neighborhood...',
+                    prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 13,
+                    ),
+                    suffixIcon: _searchCtrl.text.isNotEmpty
+                        ? IconButton(
+                            tooltip: 'Clear search',
+                            constraints: const BoxConstraints(
+                              minWidth: 48,
+                              minHeight: 48,
+                            ),
+                            onPressed: () {
+                              _searchCtrl.clear();
+                              setState(() {});
+                              _refresh();
+                            },
+                            icon: const Icon(Icons.cancel_rounded, size: 18),
+                          )
+                        : null,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+
+              // >= 48x48dp accessible filter chips (including 2-char custom hobbies like "F1")
+              SizedBox(
+                height: filterBarHeight,
+                child: ListView.separated(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  scrollDirection: Axis.horizontal,
+                  itemCount: filters.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 8),
+                  itemBuilder: (_, idx) {
+                    final f = filters[idx];
+                    final active = _hobbyFilter == f;
+                    return Semantics(
+                      button: true,
+                      selected: active,
+                      excludeSemantics: true,
+                      label: f == 'All' ? 'All Squads' : '$f Squads',
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
+                        ),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(100),
+                          onTap: () {
+                            setState(() => _hobbyFilter = f);
                             _refresh();
                           },
-                          icon: const Icon(Icons.cancel_rounded, size: 18),
-                        )
-                      : null,
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-
-            // >= 48dp accessible filter chips
-            SizedBox(
-              height: 48,
-              child: ListView.separated(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                scrollDirection: Axis.horizontal,
-                itemCount: filters.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 8),
-                itemBuilder: (_, idx) {
-                  final f = filters[idx];
-                  final active = _hobbyFilter == f;
-                  return Semantics(
-                    button: true,
-                    selected: active,
-                    label: f == 'All' ? 'All Squads' : '$f Squads',
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(100),
-                      onTap: () {
-                        setState(() => _hobbyFilter = f);
-                        _refresh();
-                      },
-                      child: Center(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 8,
-                          ),
-                          decoration: BoxDecoration(
-                            color: active ? palette.textPrimary : palette.card,
-                            borderRadius: BorderRadius.circular(100),
-                            border: active
-                                ? null
-                                : Border.all(color: palette.hairline),
-                          ),
-                          child: Text(
-                            f == 'All' ? 'All Squads' : f,
-                            style: TextStyle(
-                              fontSize: 12.8,
-                              fontWeight:
-                                  active ? FontWeight.w700 : FontWeight.w500,
-                              color:
-                                  active ? palette.canvas : palette.textPrimary,
+                          child: Center(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color:
+                                    active ? palette.textPrimary : palette.card,
+                                borderRadius: BorderRadius.circular(100),
+                                border: active
+                                    ? null
+                                    : Border.all(color: palette.hairline),
+                              ),
+                              child: Text(
+                                f == 'All' ? 'All Squads' : f,
+                                style: TextStyle(
+                                  fontSize: 12.8,
+                                  fontWeight: active
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  color: active
+                                      ? palette.canvas
+                                      : palette.textPrimary,
+                                ),
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                  );
-                },
+                    );
+                  },
+                ),
               ),
-            ),
 
-            const SizedBox(height: 8),
+              const SizedBox(height: 10),
 
-            Expanded(
-              child: RefreshIndicator(
-                color: AppColors.brand,
-                onRefresh: () async {
-                  await Future.wait([
-                    provider.loadPublicGroups(
-                      hobby: _hobbyFilter,
-                      query: _searchCtrl.text,
+              // 1. "Happening Tonight (5–10 PM)" Live Beacons Top Rail (Section 3.1)
+              if (showBeacons) ...[
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 8,
+                        height: 8,
+                        decoration: const BoxDecoration(
+                          color: AppColors.livePulse,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Happening Tonight · Open Court Spots',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                            color: palette.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  height: beaconListHeight,
+                  child: ListView.separated(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    scrollDirection: Axis.horizontal,
+                    itemCount: beacons.take(6).length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 12),
+                    itemBuilder: (_, idx) => _buildTonightBeaconCard(
+                      context,
+                      beacons[idx],
+                      palette,
                     ),
-                    provider.loadTonightBeacons(),
-                    provider.loadPendingGroupInvites(),
-                  ]);
-                },
-                child: ListView(
-                  // 120dp bottom padding guarantees + New Group FAB NEVER overlaps the bottom card!
-                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 120),
-                  children: [
-                    // 1. Pending Opt-In Squad Invites Section
-                    if (pendingInvites.isNotEmpty) ...[
+                  ),
+                ),
+                const SizedBox(height: 18),
+              ],
+
+              // 2. Pending Opt-In Squad Invites Section (bounded preview so 100+ invites never bury Squads)
+              if (pendingInvites.isNotEmpty) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
                       Text(
                         'Pending Squad Invites (${pendingInvites.length})',
                         style: TextStyle(
@@ -610,93 +405,77 @@ class _GroupsScreenState extends State<GroupsScreen> {
                           color: palette.textPrimary,
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      ...pendingInvites.map(
-                        (inv) => Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: _buildPendingInviteCard(
-                            context,
-                            inv,
-                            provider,
-                            palette,
+                      if (pendingInvites.length > 2)
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(48, 48),
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
                           ),
-                        ),
-                      ),
-                    ],
-
-                    // 2. "Happening Tonight (5–10 PM)" Live Beacons Rail
-                    if (showBeacons) ...[
-                      Row(
-                        children: [
-                          Container(
-                            width: 8,
-                            height: 8,
-                            decoration: const BoxDecoration(
-                              color: AppColors.livePulse,
-                              shape: BoxShape.circle,
-                            ),
+                          onPressed: () => setState(
+                            () => _showAllInvites = !_showAllInvites,
                           ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'Happening Tonight · Open Court Spots',
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w800,
-                                color: palette.textPrimary,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      SizedBox(
-                        height: 158,
-                        child: ListView.separated(
-                          scrollDirection: Axis.horizontal,
-                          itemCount: beacons.take(6).length,
-                          separatorBuilder: (_, _) => const SizedBox(width: 12),
-                          itemBuilder: (_, idx) => _buildTonightBeaconCard(
-                            context,
-                            beacons[idx],
-                            palette,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 18),
-                    ],
-
-                    // 3. Squad Cards
-                    if (groups.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 56),
-                        child: Center(
                           child: Text(
-                            'No squads match this filter yet.\nTap "+ New Group" to start one!',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(color: palette.textSecondary),
+                            _showAllInvites
+                                ? 'Show fewer'
+                                : 'View all (${pendingInvites.length})',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: palette.brandOnSurface,
+                            ),
                           ),
                         ),
-                      )
-                    else
-                      ...List.generate(groups.length, (idx) {
-                        return Padding(
-                          padding: EdgeInsets.only(
-                            bottom: idx == groups.length - 1 ? 0 : 14,
-                          ),
-                          child: _buildResponsiveSquadCard(
-                            context,
-                            groups[idx],
-                            provider,
-                            palette,
-                          ),
-                        );
-                      }),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-            ),
-          ],
+                ...pendingInvites
+                    .take(_showAllInvites ? 25 : 2)
+                    .map(
+                      (inv) => Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                        child: _buildPendingInviteCard(
+                          context,
+                          inv,
+                          provider,
+                          palette,
+                        ),
+                      ),
+                    ),
+                const SizedBox(height: 6),
+              ],
+
+              // 3. Squad Cards (virtualized direct ListView items)
+              if (groups.isEmpty)
+                Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 20, vertical: 36),
+                  child: Center(
+                    child: Text(
+                      'No squads match this filter yet.\nTap "+ New Group" to start one!',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: palette.textSecondary),
+                    ),
+                  ),
+                )
+              else
+                ...List.generate(groups.length, (idx) {
+                  return Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      20,
+                      0,
+                      20,
+                      idx == groups.length - 1 ? 0 : 14,
+                    ),
+                    child: _buildResponsiveSquadCard(
+                      context,
+                      groups[idx],
+                      provider,
+                      palette,
+                    ),
+                  );
+                }),
+            ],
+          ),
         ),
       ),
     );
@@ -720,10 +499,10 @@ class _GroupsScreenState extends State<GroupsScreen> {
         children: [
           Text(
             '${inv.inviterName} invited you to join',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w700,
-              color: AppColors.brand,
+              color: palette.brandOnSurface,
             ),
           ),
           const SizedBox(height: 4),
@@ -745,29 +524,57 @@ class _GroupsScreenState extends State<GroupsScreen> {
             spacing: 10,
             runSpacing: 8,
             children: [
-              OutlinedButton(
-                onPressed: () =>
-                    provider.respondToSquadInvite(inv.id, accept: false),
-                child: const Text('Decline'),
+              Semantics(
+                button: true,
+                label: 'Decline invite to ${inv.groupTitle}',
+                child: OutlinedButton(
+                  onPressed: () async {
+                    try {
+                      await provider.respondToSquadInvite(
+                        inv.id,
+                        accept: false,
+                      );
+                    } catch (e) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(e.toString())),
+                        );
+                      }
+                    }
+                  },
+                  child: const Text('Decline'),
+                ),
               ),
-              FilledButton(
-                onPressed: () async {
-                  final joined = await provider.respondToSquadInvite(
-                    inv.id,
-                    accept: true,
-                  );
-                  if (joined != null && context.mounted) {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => ChatRoomScreen(
-                          conversationId: joined.id,
-                          initialConversation: joined,
-                        ),
-                      ),
-                    );
-                  }
-                },
-                child: const Text('Accept Squad Invite'),
+              Semantics(
+                button: true,
+                label: 'Accept invite to ${inv.groupTitle}',
+                child: FilledButton(
+                  onPressed: () async {
+                    try {
+                      final joined = await provider.respondToSquadInvite(
+                        inv.id,
+                        accept: true,
+                      );
+                      if (joined != null && context.mounted) {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => ChatRoomScreen(
+                              conversationId: joined.id,
+                              initialConversation: joined,
+                            ),
+                          ),
+                        );
+                      }
+                    } catch (e) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(e.toString())),
+                        );
+                      }
+                    }
+                  },
+                  child: const Text('Accept Squad Invite'),
+                ),
               ),
             ],
           ),
@@ -797,32 +604,40 @@ class _GroupsScreenState extends State<GroupsScreen> {
         children: [
           Row(
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: palette.liveSoft,
-                  borderRadius: BorderRadius.circular(100),
-                ),
-                child: Text(
-                  '${b.spotsLeft} spot${b.spotsLeft == 1 ? "" : "s"} left',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.livePulse,
+              Flexible(
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: palette.liveSoft,
+                    borderRadius: BorderRadius.circular(100),
+                  ),
+                  child: Text(
+                    '${b.spotsLeft} spot${b.spotsLeft == 1 ? "" : "s"} left',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: palette.liveOnSurface,
+                    ),
                   ),
                 ),
               ),
               const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  b.liveWhenText,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.right,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                    color: palette.textSecondary,
+              Flexible(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    b.liveWhenText,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.right,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: palette.textSecondary,
+                    ),
                   ),
                 ),
               ),
@@ -850,26 +665,32 @@ class _GroupsScreenState extends State<GroupsScreen> {
             ),
           ),
           const Spacer(),
-          SizedBox(
-            width: double.infinity,
-            height: 44,
-            child: FilledButton(
-              style: FilledButton.styleFrom(
-                minimumSize: const Size(88, 44),
-                backgroundColor:
-                    b.isRsvped ? AppColors.matchGreen : AppColors.brand,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-              ),
-              onPressed: () => _handleBeaconTap(context, b),
-              child: Text(
-                b.isRsvped
-                    ? 'Going · Open Chat'
-                    : 'Request Spot (${b.rsvpCount}/${b.maxSpots})',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 12.8,
-                  fontWeight: FontWeight.w800,
+          Semantics(
+            button: true,
+            label: b.isRsvped
+                ? 'Open chat for ${b.title}'
+                : 'Request spot for ${b.title} at ${b.venueName}',
+            child: SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: FilledButton(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(88, 48),
+                  backgroundColor:
+                      b.isRsvped ? AppColors.matchGreen : AppColors.brand,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                ),
+                onPressed: () => _handleBeaconTap(context, b),
+                child: Text(
+                  b.isRsvped
+                      ? 'Going · Open Chat'
+                      : 'Request Spot (${b.rsvpCount}/${b.maxSpots})',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12.8,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
             ),
@@ -1139,19 +960,19 @@ class _GroupsScreenState extends State<GroupsScreen> {
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.schedule_rounded,
                           size: 14.5,
-                          color: AppColors.brand,
+                          color: palette.brandOnSurface,
                         ),
                         const SizedBox(width: 5),
                         Flexible(
                           child: Text(
                             scheduleText,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w800,
-                              color: AppColors.brand,
+                              color: palette.brandOnSurface,
                             ),
                           ),
                         ),
@@ -1161,10 +982,10 @@ class _GroupsScreenState extends State<GroupsScreen> {
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.place_outlined,
                           size: 14.5,
-                          color: AppColors.brand,
+                          color: palette.brandOnSurface,
                         ),
                         const SizedBox(width: 3),
                         Flexible(
@@ -1236,6 +1057,392 @@ class _GroupsScreenState extends State<GroupsScreen> {
             },
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _CreateGroupSheet extends StatefulWidget {
+  final void Function(ConversationItem created, int invitedCount) onCreated;
+
+  const _CreateGroupSheet({required this.onCreated});
+
+  @override
+  State<_CreateGroupSheet> createState() => _CreateGroupSheetState();
+}
+
+class _CreateGroupSheetState extends State<_CreateGroupSheet> {
+  final TextEditingController _titleCtrl = TextEditingController();
+  late final TextEditingController _hobbyCtrl;
+  final TextEditingController _venueCtrl = TextEditingController();
+  final TextEditingController _descCtrl = TextEditingController();
+
+  late String _selectedCity;
+  DateTime _selectedDateTime = StructuredSchedulePicker.defaultEveningSlot();
+  String _recurrenceRule = 'Weekdays';
+  int _visibilityIdx = 0; // 0 = Public, 1 = Private
+  int _maxSpots = 16;
+  bool _submitting = false;
+  String? _error;
+  final Set<String> _selectedBuddyIds = <String>{};
+
+  @override
+  void initState() {
+    super.initState();
+    final me = context.read<AppProvider>().currentUser;
+    final myHobbies = me?.hobbies ?? const <String>[];
+    _hobbyCtrl = TextEditingController(
+      text: myHobbies.isNotEmpty ? myHobbies.first : 'Badminton',
+    );
+    _selectedCity = (me?.city.isNotEmpty == true) ? me!.city : 'Bengaluru';
+  }
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _hobbyCtrl.dispose();
+    _venueCtrl.dispose();
+    _descCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_submitting) return;
+    if (_titleCtrl.text.trim().length < 2 || _hobbyCtrl.text.trim().isEmpty) {
+      setState(() => _error = 'Please enter a squad name and activity.');
+      return;
+    }
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    final provider = context.read<AppProvider>();
+    try {
+      final startsAtIso = _selectedDateTime.toUtc().toIso8601String();
+      final created = await provider.createNewGroup(
+        title: _titleCtrl.text.trim(),
+        hobby: provider.catalog.normalizeHobby(_hobbyCtrl.text.trim()),
+        city: _selectedCity,
+        description: _descCtrl.text.trim(),
+        startsAt: startsAtIso,
+        recurrenceRule: _recurrenceRule,
+        venueName: _venueCtrl.text.trim(),
+        isPublic: _visibilityIdx == 0,
+        maxMembers: _maxSpots,
+        memberIds: _selectedBuddyIds.toList(),
+      );
+      if (!mounted) return;
+      final invitedCount = _selectedBuddyIds.length;
+      Navigator.pop(context);
+      widget.onCreated(created, invitedCount);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _submitting = false;
+          _error = e.toString();
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    final provider = context.watch<AppProvider>();
+    final myHobbies = provider.currentUser?.hobbies ?? const <String>[];
+    final mutualMatches = provider.matches;
+
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          14,
+          20,
+          MediaQuery.viewInsetsOf(context).bottom + 24,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: palette.border,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Create a Squad',
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.4,
+                color: palette.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 14),
+            SegmentedControlBar(
+              labels: const ['Public Squad', 'Private Friends'],
+              selectedIndex: _visibilityIdx,
+              onChanged: (i) => setState(() => _visibilityIdx = i),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              _visibilityIdx == 0
+                  ? 'Local players interested in this activity can discover and join.'
+                  : 'Invite-only squad for you and your accepted mutual matches.',
+              style: TextStyle(
+                fontSize: 12.5,
+                color: palette.textSecondary,
+              ),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: palette.dangerSoft,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  _error!,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: palette.dangerOnSurface,
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(height: 14),
+            TextField(
+              controller: _titleCtrl,
+              maxLength: 80,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                hintText: 'Squad name (e.g. Indiranagar Badminton Doubles)',
+                counterText: '',
+                prefixIcon: Icon(Icons.groups_2_outlined),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _hobbyCtrl,
+              maxLength: 50,
+              textCapitalization: TextCapitalization.words,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                hintText: 'Sport or hobby',
+                counterText: '',
+                prefixIcon: Icon(Icons.sports_tennis_rounded),
+              ),
+            ),
+            if (myHobbies.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: myHobbies.take(5).map((h) {
+                  return HobbyPill(
+                    label: h,
+                    compact: true,
+                    isSelected:
+                        _hobbyCtrl.text.toLowerCase() == h.toLowerCase(),
+                    onTap: () => setState(() => _hobbyCtrl.text = h),
+                  );
+                }).toList(),
+              ),
+            ],
+            const SizedBox(height: 12),
+            Semantics(
+              button: true,
+              excludeSemantics: true,
+              label: 'Squad city $_selectedCity. Tap to change city',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: () async {
+                  final picked = await showCityPickerSheet(
+                    context,
+                    currentCity: _selectedCity,
+                  );
+                  if (picked != null &&
+                      picked.trim().isNotEmpty &&
+                      mounted) {
+                    setState(() => _selectedCity = picked.trim());
+                  }
+                },
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 52),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 14,
+                    ),
+                    decoration: BoxDecoration(
+                      color: palette.subtle,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.location_city_rounded,
+                          size: 20,
+                          color: palette.textSecondary,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            _selectedCity,
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                              color: palette.textPrimary,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          'Change',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: palette.brandOnSurface,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _venueCtrl,
+              maxLength: 80,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                hintText: 'Venue / Court / Park (e.g. Smash Arena Court 2)',
+                counterText: '',
+                prefixIcon: Icon(Icons.place_outlined),
+              ),
+            ),
+            const SizedBox(height: 16),
+            StructuredSchedulePicker(
+              selectedDateTime: _selectedDateTime,
+              onDateTimeChanged: (dt) => setState(() => _selectedDateTime = dt),
+              showRecurrence: true,
+              recurrenceRule: _recurrenceRule,
+              onRecurrenceChanged: (rec) =>
+                  setState(() => _recurrenceRule = rec),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              'Squad Capacity',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: palette.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [4, 8, 12, 16, 24].map((cap) {
+                final active = _maxSpots == cap;
+                return ConstrainedBox(
+                  constraints:
+                      const BoxConstraints(minWidth: 48, minHeight: 48),
+                  child: ChoiceChip(
+                    label: Text('$cap spots'),
+                    selected: active,
+                    showCheckmark: false,
+                    selectedColor: AppColors.brand,
+                    backgroundColor: palette.subtle,
+                    side: BorderSide.none,
+                    labelStyle: TextStyle(
+                      fontSize: 13,
+                      fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                      color: active ? Colors.white : palette.textPrimary,
+                    ),
+                    onSelected: (_) => setState(() => _maxSpots = cap),
+                  ),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _descCtrl,
+              maxLines: 2,
+              maxLength: 300,
+              decoration: const InputDecoration(
+                hintText:
+                    'Short note (e.g. Intermediate doubles, we split courts!)',
+              ),
+            ),
+            if (mutualMatches.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(
+                'Send opt-in squad invites to mutual matches',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: palette.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: mutualMatches.map((m) {
+                  final active = _selectedBuddyIds.contains(m.partner.id);
+                  return ConstrainedBox(
+                    constraints:
+                        const BoxConstraints(minWidth: 48, minHeight: 48),
+                    child: FilterChip(
+                      label: Text(
+                        m.partner.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      selected: active,
+                      showCheckmark: false,
+                      selectedColor: AppColors.brand,
+                      backgroundColor: palette.subtle,
+                      side: BorderSide.none,
+                      labelStyle: TextStyle(
+                        fontSize: 12.8,
+                        fontWeight: FontWeight.w600,
+                        color: active ? Colors.white : palette.textPrimary,
+                      ),
+                      onSelected: (v) {
+                        setState(() {
+                          if (v) {
+                            _selectedBuddyIds.add(m.partner.id);
+                          } else {
+                            _selectedBuddyIds.remove(m.partner.id);
+                          }
+                        });
+                      },
+                    ),
+                  );
+                }).toList(),
+              ),
+            ],
+            const SizedBox(height: 18),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: _submitting ? null : _submit,
+                child: Text(_submitting ? 'Creating...' : 'Create Squad'),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

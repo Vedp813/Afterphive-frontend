@@ -73,13 +73,14 @@ class ProfileScreen extends StatelessWidget {
     showModalBottomSheet<void>(
       context: context,
       useSafeArea: true,
+      isScrollControlled: true,
       backgroundColor: palette.card,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) => SafeArea(
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -103,7 +104,15 @@ class ProfileScreen extends StatelessWidget {
                   child: ElevatedButton(
                     onPressed: () async {
                       Navigator.pop(ctx);
-                      await provider.updateMyProfile({'photos': working});
+                      try {
+                        await provider.updateMyProfile({'photos': working});
+                      } catch (e) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(e.toString())),
+                          );
+                        }
+                      }
                     },
                     child: const Text('Save Photos'),
                   ),
@@ -183,6 +192,7 @@ class ProfileScreen extends StatelessWidget {
     return SafeArea(
       bottom: false,
       child: ListView(
+        cacheExtent: 900,
         padding: const EdgeInsets.fromLTRB(20, 10, 20, 32),
         children: [
           // Top Header Row: "Profile" + Inline "Edit" button for Profile info
@@ -243,6 +253,102 @@ class ProfileScreen extends StatelessWidget {
               ),
             ],
           ),
+          const SizedBox(height: 14),
+
+          // 1. Spontaneous "Free Tonight?" 1-Tap Live Flare Card (top of Profile for instant 5 PM access; auto-expires 11 PM local!)
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: me.isFreeTonight ? palette.brandSoft : palette.card,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: me.isFreeTonight
+                    ? AppColors.brand.withValues(alpha: 0.45)
+                    : palette.hairline,
+              ),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: me.isFreeTonight ? AppColors.brand : palette.subtle,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(
+                    Icons.bolt_rounded,
+                    color:
+                        me.isFreeTonight ? Colors.white : palette.textSecondary,
+                    size: 22,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Free Tonight Flare',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: palette.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        me.isFreeTonight
+                            ? '${me.freeTonightText} · Auto-clears at 11 PM'
+                            : 'Boost your card to local players looking for a game tonight.',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: me.isFreeTonight
+                              ? palette.brandOnSurface
+                              : palette.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                MergeSemantics(
+                  child: Semantics(
+                    label: 'Free Tonight Flare',
+                    toggled: me.isFreeTonight,
+                    child: Switch(
+                      materialTapTargetSize: MaterialTapTargetSize.padded,
+                      activeTrackColor: AppColors.brand,
+                      value: me.isFreeTonight,
+                      onChanged: (val) async {
+                        if (me.isGuest) {
+                          showGuestUpgradeSheet(
+                            context,
+                            actionLabel: 'post a Free Tonight flare',
+                          );
+                          return;
+                        }
+                        try {
+                          await provider.toggleFreeTonightFlare(
+                            active: val,
+                            activity:
+                                me.hobbies.isNotEmpty ? me.hobbies.first : null,
+                          );
+                        } catch (e) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text(e.toString())),
+                            );
+                          }
+                        }
+                      },
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
           const SizedBox(height: 14),
 
           if (me.isGuest) ...[
@@ -370,6 +476,8 @@ class ProfileScreen extends StatelessWidget {
                         children: [
                           Text(
                             me.name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 21,
                               fontWeight: FontWeight.w800,
@@ -424,18 +532,22 @@ class ProfileScreen extends StatelessWidget {
                                           : Icons.spa_outlined,
                                       size: 13,
                                       color: me.verifiedMeetupsCount > 0
-                                          ? AppColors.matchGreen
+                                          ? palette.emeraldOnSurface
                                           : palette.textSecondary,
                                     ),
                                     const SizedBox(width: 4),
-                                    Text(
-                                      me.reliabilityLabel,
-                                      style: TextStyle(
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: me.verifiedMeetupsCount > 0
-                                            ? AppColors.matchGreen
-                                            : palette.textSecondary,
+                                    Flexible(
+                                      child: Text(
+                                        me.reliabilityLabel,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: me.verifiedMeetupsCount > 0
+                                              ? palette.emeraldOnSurface
+                                              : palette.textSecondary,
+                                        ),
                                       ),
                                     ),
                                   ],
@@ -452,6 +564,8 @@ class ProfileScreen extends StatelessWidget {
                                 ),
                                 child: Text(
                                   me.skillLevel,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w600,
@@ -522,95 +636,6 @@ class ProfileScreen extends StatelessWidget {
 
           const SizedBox(height: 14),
 
-          // 2. Spontaneous "Free Tonight?" 1-Tap Flare Card (auto-expires 11 PM local!)
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: me.isFreeTonight ? palette.brandSoft : palette.card,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(
-                color: me.isFreeTonight
-                    ? AppColors.brand.withValues(alpha: 0.45)
-                    : palette.hairline,
-              ),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: me.isFreeTonight ? AppColors.brand : palette.subtle,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  alignment: Alignment.center,
-                  child: Icon(
-                    Icons.bolt_rounded,
-                    color:
-                        me.isFreeTonight ? Colors.white : palette.textSecondary,
-                    size: 22,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Free Tonight Flare',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w800,
-                          color: palette.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        me.isFreeTonight
-                            ? '${me.freeTonightText} · Auto-clears at 11 PM'
-                            : 'Boost your card to local players looking for a game tonight.',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: me.isFreeTonight
-                              ? AppColors.brand
-                              : palette.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Switch.adaptive(
-                  activeTrackColor: AppColors.brand,
-                  value: me.isFreeTonight,
-                  onChanged: (val) async {
-                    if (me.isGuest) {
-                      showGuestUpgradeSheet(
-                        context,
-                        actionLabel: 'post a Free Tonight flare',
-                      );
-                      return;
-                    }
-                    try {
-                      await provider.toggleFreeTonightFlare(
-                        active: val,
-                        activity:
-                            me.hobbies.isNotEmpty ? me.hobbies.first : null,
-                      );
-                    } catch (e) {
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(e.toString())),
-                        );
-                      }
-                    }
-                  },
-                ),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 14),
-
           // 3. Dedicated Selected Interests Section with Its Own Edit Button
           Container(
             padding: const EdgeInsets.all(18),
@@ -624,35 +649,45 @@ class ProfileScreen extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Text(
-                      'Interests',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.3,
-                        color: palette.textPrimary,
+                    Expanded(
+                      child: Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              'Interests',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.3,
+                                color: palette.textPrimary,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: palette.emeraldSoft,
+                              borderRadius: BorderRadius.circular(100),
+                            ),
+                            child: Text(
+                              '${me.hobbies.length}',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: palette.emeraldOnSurface,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: palette.emeraldSoft,
-                        borderRadius: BorderRadius.circular(100),
-                      ),
-                      child: Text(
-                        '${me.hobbies.length}',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.matchGreen,
-                        ),
-                      ),
-                    ),
-                    const Spacer(),
                     Semantics(
                       button: true,
                       label: 'Edit selected interests',
@@ -901,16 +936,16 @@ class ProfileScreen extends StatelessWidget {
                   Divider(height: 1, indent: 52, color: palette.hairline),
                   ListTile(
                     minVerticalPadding: 14,
-                    leading: const Icon(
+                    leading: Icon(
                       Icons.delete_forever_outlined,
-                      color: AppColors.danger,
+                      color: palette.dangerOnSurface,
                     ),
-                    title: const Text(
+                    title: Text(
                       'Delete Account',
                       style: TextStyle(
                         fontWeight: FontWeight.w600,
                         fontSize: 15,
-                        color: AppColors.danger,
+                        color: palette.dangerOnSurface,
                       ),
                     ),
                     onTap: () => _confirmDeleteAccount(context, provider),

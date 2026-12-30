@@ -60,8 +60,13 @@ class FirebaseAuthService {
   static Future<FirebaseLoginResult?> signInWithGoogle() async {
     final ready = await ensureFirebaseReady();
     if (!ready) {
-      throw const ApiException(
-        'iOS Firebase file not added yet: download GoogleService-Info.plist from Firebase Console and place it in ios/Runner/GoogleService-Info.plist.',
+      if (kDebugMode) {
+        debugPrint(
+          'Firebase native config missing (place GoogleService-Info.plist in ios/Runner/).',
+        );
+      }
+      throw ApiException(
+        'Google Sign-In is temporarily unavailable on this device. Please continue with Email.',
       );
     }
 
@@ -72,7 +77,7 @@ class FirebaseAuthService {
         final userCred = await FirebaseAuth.instance.signInWithPopup(provider);
         final token = await userCred.user?.getIdToken();
         if (token == null || token.isEmpty) {
-          throw const ApiException('Failed to obtain Firebase ID token.');
+          throw ApiException('Failed to obtain Firebase ID token.');
         }
         return FirebaseLoginResult(
           idToken: token,
@@ -84,7 +89,9 @@ class FirebaseAuthService {
             e.code == 'cancelled-popup-request') {
           return null;
         }
-        throw ApiException('Google Sign-In failed: ${e.message ?? e.code}');
+        throw ApiException(
+          'Google Sign-In could not complete (${e.code}). Please try again or continue with Email.',
+        );
       }
     }
 
@@ -96,8 +103,8 @@ class FirebaseAuthService {
       final String? googleIdToken = account.authentication.idToken;
       if (googleIdToken == null || googleIdToken.isEmpty) {
         await GoogleSignIn.instance.signOut();
-        throw const ApiException(
-          'Google Sign-In returned no ID token. Make sure your SHA-1 fingerprint is added in Firebase Project Settings.',
+        throw ApiException(
+          'Google Sign-In could not verify your account. Please try again or continue with Email.',
         );
       }
 
@@ -107,7 +114,7 @@ class FirebaseAuthService {
       final firebaseIdToken = await userCred.user?.getIdToken();
       if (firebaseIdToken == null || firebaseIdToken.isEmpty) {
         await GoogleSignIn.instance.signOut();
-        throw const ApiException('Failed to obtain Firebase ID token.');
+        throw ApiException('Failed to obtain Firebase ID token.');
       }
 
       return FirebaseLoginResult(
@@ -119,14 +126,19 @@ class FirebaseAuthService {
       if (e.code == GoogleSignInExceptionCode.canceled) {
         return null;
       }
+      if (kDebugMode) {
+        debugPrint('GoogleSignInException: ${e.code.name}');
+      }
       throw ApiException(
-        'Google Sign-In error (${e.code.name}). Ensure your SHA-1 fingerprint is added in Firebase Console → Android app (com.afterphive.app).',
+        'Google Sign-In could not complete right now. Please try again or continue with Email.',
       );
     } on FirebaseAuthException catch (e) {
       try {
         await GoogleSignIn.instance.signOut();
       } catch (_) {}
-      throw ApiException('Firebase Auth error: ${e.message ?? e.code}');
+      throw ApiException(
+        'Authentication could not complete (${e.code}). Please try again or continue with Email.',
+      );
     }
   }
 

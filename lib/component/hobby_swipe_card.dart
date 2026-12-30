@@ -62,6 +62,9 @@ class _HobbySwipeCardState extends State<HobbySwipeCard>
     with SingleTickerProviderStateMixin {
   final ValueNotifier<Offset> _dragOffset = ValueNotifier<Offset>(Offset.zero);
   Offset _accumDelta = Offset.zero;
+  Offset _pointerDownPos = Offset.zero;
+  Offset _lastPointerPos = Offset.zero;
+  bool _hasPointerOrigin = false;
   bool _isHorizontalLocked = false;
   bool _isVerticalLocked = false;
   bool _firedThresholdHaptic = false;
@@ -116,6 +119,7 @@ class _HobbySwipeCardState extends State<HobbySwipeCard>
     _isHorizontalLocked = false;
     _isVerticalLocked = false;
     _firedThresholdHaptic = false;
+    _hasPointerOrigin = false;
   }
 
   @override
@@ -169,6 +173,7 @@ class _HobbySwipeCardState extends State<HobbySwipeCard>
     _animStart = _dragOffset.value;
     final flyX = _cardWidthFallback() * 1.35;
     _animEnd = Offset(dir == 'right' ? flyX : -flyX, -24);
+    _animCtrl.value = 0.0;
     await _animCtrl.animateTo(
       1.0,
       duration: const Duration(milliseconds: 220),
@@ -186,28 +191,46 @@ class _HobbySwipeCardState extends State<HobbySwipeCard>
 
   void _onPanStart(DragStartDetails details) {
     if (!widget.isFrontCard || _animCtrl.isAnimating) return;
-    _resetGestureLock();
+    _accumDelta = Offset.zero;
+    _isHorizontalLocked = false;
+    _isVerticalLocked = false;
+    _firedThresholdHaptic = false;
+    if (!_hasPointerOrigin) {
+      _pointerDownPos = details.globalPosition;
+      _lastPointerPos = details.globalPosition;
+      _hasPointerOrigin = true;
+    }
   }
 
   void _onPanUpdate(DragUpdateDetails details) {
     if (!widget.isFrontCard || _animCtrl.isAnimating) return;
+    _lastPointerPos = details.globalPosition;
     _accumDelta += details.delta;
+    final totalFromTouchDown =
+        _hasPointerOrigin ? (_lastPointerPos - _pointerDownPos) : _accumDelta;
 
     // Disambiguate vertical bio scrolling vs horizontal card swiping (|dx| > |dy| * 1.35)
     if (!_isHorizontalLocked && !_isVerticalLocked) {
-      if (_accumDelta.distance < 12.0) return;
-      if (_accumDelta.dx.abs() > _accumDelta.dy.abs() * 1.35) {
+      if (totalFromTouchDown.distance < 10.0) return;
+      if (totalFromTouchDown.dx.abs() > totalFromTouchDown.dy.abs() * 1.35) {
         _isHorizontalLocked = true;
+        // Fold initial recognizer touch slop + disambiguation delta so 42% drag commits > 38% cleanly!
+        _dragOffset.value = Offset(
+          totalFromTouchDown.dx,
+          totalFromTouchDown.dy * 0.35,
+        );
       } else {
         _isVerticalLocked = true;
         return;
       }
+    } else if (_isVerticalLocked) {
+      return;
+    } else {
+      _dragOffset.value = _dragOffset.value +
+          Offset(details.delta.dx, details.delta.dy * 0.35);
     }
-    if (_isVerticalLocked) return;
 
-    final next = _dragOffset.value + Offset(details.delta.dx, details.delta.dy * 0.35);
-    _dragOffset.value = next;
-
+    final next = _dragOffset.value;
     final commitPx = _cardWidthFallback() * SwipeCardController.kCommitWidthFraction;
     final crossed = next.dx.abs() >= commitPx;
     if (crossed && !_firedThresholdHaptic) {
@@ -231,13 +254,15 @@ class _HobbySwipeCardState extends State<HobbySwipeCard>
     final dx = _dragOffset.value.dx;
     _resetGestureLock();
 
-    if (dx >= commitPx || velocityX >= SwipeCardController.kCommitVelocityPxPerSec) {
+    if (dx >= commitPx ||
+        (dx > 16.0 && velocityX >= SwipeCardController.kCommitVelocityPxPerSec)) {
       HapticFeedback.mediumImpact();
       await _triggerProgrammaticSwipe('right');
       return;
     }
 
-    if (dx <= -commitPx || velocityX <= -SwipeCardController.kCommitVelocityPxPerSec) {
+    if (dx <= -commitPx ||
+        (dx < -16.0 && velocityX <= -SwipeCardController.kCommitVelocityPxPerSec)) {
       HapticFeedback.lightImpact();
       await _triggerProgrammaticSwipe('left');
       return;
@@ -261,14 +286,15 @@ class _HobbySwipeCardState extends State<HobbySwipeCard>
         return aS.compareTo(bS);
       });
 
-    // Responsive 2-pane layout in Landscape (`2400x1080` or short viewports) so Bio & Hobbies NEVER disappear!
+    // Responsive 2-pane layout ONLY on true Landscape (`width >= 460 && width > height * 1.08`),
+    // while compact portrait cards (`maxHeight < 430`) scroll as one unified sheet so 2.0x text never clips!
     final cardContent = LayoutBuilder(
       builder: (context, constraints) {
-        final isLandscapeSplit =
-            constraints.maxWidth > constraints.maxHeight * 1.12 ||
-                constraints.maxHeight < 410;
+        final isLandscapeSplit = constraints.maxWidth >= 460 &&
+            constraints.maxWidth > constraints.maxHeight * 1.08;
 
         if (isLandscapeSplit) {
+          final ultraShortLandscape = constraints.maxHeight < 280;
           return Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -283,22 +309,45 @@ class _HobbySwipeCardState extends State<HobbySwipeCard>
               Container(width: 1, color: palette.hairline),
               Expanded(
                 flex: 6,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _buildVitalsStrip(p, palette),
-                    Expanded(
-                      child: _buildScrollableBody(
+                child: ultraShortLandscape
+                    ? _buildScrollableBody(
                         p,
                         sortedHobbies,
                         sharedSet,
                         palette,
+                        leadingVitals: _buildVitalsStrip(p, palette),
+                      )
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _buildVitalsStrip(p, palette),
+                          Expanded(
+                            child: _buildScrollableBody(
+                              p,
+                              sortedHobbies,
+                              sharedSet,
+                              palette,
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
-                  ],
-                ),
               ),
             ],
+          );
+        }
+
+        if (constraints.maxHeight < 430) {
+          return _buildScrollableBody(
+            p,
+            sortedHobbies,
+            sharedSet,
+            palette,
+            leadingHero: _buildCardHeroHeader(
+              p,
+              headerGrad,
+              fillHeight: false,
+            ),
+            leadingVitals: _buildVitalsStrip(p, palette),
           );
         }
 
@@ -335,34 +384,48 @@ class _HobbySwipeCardState extends State<HobbySwipeCard>
     }
 
     // Isolate GPU repaints on every drag frame strictly inside ValueListenableBuilder
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onPanStart: _onPanStart,
-      onPanUpdate: _onPanUpdate,
-      onPanEnd: _onPanEnd,
-      child: RepaintBoundary(
-        child: ValueListenableBuilder<Offset>(
-          valueListenable: _dragOffset,
-          child: cardContent,
-          builder: (context, offset, staticBody) {
-            final angle = (offset.dx / 380).clamp(-0.32, 0.32) * 0.34;
-            final likeOpacity = (offset.dx / 110).clamp(0.0, 1.0);
-            final passOpacity = (-offset.dx / 110).clamp(0.0, 1.0);
+    return Listener(
+      onPointerDown: (evt) {
+        if (!widget.isFrontCard || _animCtrl.isAnimating) return;
+        _pointerDownPos = evt.position;
+        _lastPointerPos = evt.position;
+        _hasPointerOrigin = true;
+      },
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onPanStart: _onPanStart,
+        onPanUpdate: _onPanUpdate,
+        onPanEnd: _onPanEnd,
+        onPanCancel: () {
+          _resetGestureLock();
+          if (_dragOffset.value != Offset.zero && !_animCtrl.isAnimating) {
+            _springBackToCenter();
+          }
+        },
+        child: RepaintBoundary(
+          child: ValueListenableBuilder<Offset>(
+            valueListenable: _dragOffset,
+            child: cardContent,
+            builder: (context, offset, staticBody) {
+              final angle = (offset.dx / 380).clamp(-0.32, 0.32) * 0.34;
+              final likeOpacity = (offset.dx / 110).clamp(0.0, 1.0);
+              final passOpacity = (-offset.dx / 110).clamp(0.0, 1.0);
 
-            return Transform(
-              alignment: Alignment.center,
-              transform: Matrix4.identity()
-                ..translateByDouble(offset.dx, offset.dy, 0.0, 1.0)
-                ..rotateZ(angle),
-              child: _buildOpaqueCardShell(
-                palette: palette,
-                isFreeTonight: p.isFreeTonight,
-                likeOpacity: likeOpacity,
-                passOpacity: passOpacity,
-                child: staticBody!,
-              ),
-            );
-          },
+              return Transform(
+                alignment: Alignment.center,
+                transform: Matrix4.identity()
+                  ..translateByDouble(offset.dx, offset.dy, 0.0, 1.0)
+                  ..rotateZ(angle),
+                child: _buildOpaqueCardShell(
+                  palette: palette,
+                  isFreeTonight: p.isFreeTonight,
+                  likeOpacity: likeOpacity,
+                  passOpacity: passOpacity,
+                  child: staticBody!,
+                ),
+              );
+            },
+          ),
         ),
       ),
     );
@@ -506,18 +569,22 @@ class _HobbySwipeCardState extends State<HobbySwipeCard>
                       : Icons.spa_outlined,
                   size: 13.5,
                   color: hasReliabilityHistory
-                      ? AppColors.matchGreen
+                      ? palette.emeraldOnSurface
                       : palette.textSecondary,
                 ),
                 const SizedBox(width: 4),
-                Text(
-                  p.reliabilityLabel,
-                  style: TextStyle(
-                    fontSize: 11.8,
-                    fontWeight: FontWeight.w700,
-                    color: hasReliabilityHistory
-                        ? AppColors.matchGreen
-                        : palette.textSecondary,
+                Flexible(
+                  child: Text(
+                    p.reliabilityLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.8,
+                      fontWeight: FontWeight.w700,
+                      color: hasReliabilityHistory
+                          ? palette.emeraldOnSurface
+                          : palette.textSecondary,
+                    ),
                   ),
                 ),
               ],
@@ -543,154 +610,166 @@ class _HobbySwipeCardState extends State<HobbySwipeCard>
     UserProfile p,
     List<String> sortedHobbies,
     Set<String> sharedSet,
-    AppPalette palette,
-  ) {
+    AppPalette palette, {
+    Widget? leadingHero,
+    Widget? leadingVitals,
+  }) {
     return SingleChildScrollView(
       physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Spontaneous "Free Tonight?" Flare Banner
-          if (p.isFreeTonight) ...[
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: palette.brandSoft,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: AppColors.brand.withValues(alpha: 0.35),
-                ),
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.bolt_rounded,
-                    size: 18,
-                    color: AppColors.brand,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      p.freeTonightText.isNotEmpty
-                          ? p.freeTonightText
-                          : 'Free tonight after 5 PM — tap to play!',
-                      style: const TextStyle(
-                        fontSize: 12.8,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.brand,
+          if (leadingHero != null) leadingHero,
+          if (leadingVitals != null) leadingVitals,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Spontaneous "Free Tonight?" Flare Banner
+                if (p.isFreeTonight) ...[
+                  Container(
+                    width: double.infinity,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: palette.brandSoft,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: AppColors.brand.withValues(alpha: 0.35),
                       ),
                     ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-          ],
-
-          if (p.likedYou) ...[
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: palette.indigoSoft,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.mark_chat_unread_rounded,
-                    size: 18,
-                    color: AppColors.indigo,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      p.incomingSparkNote.isNotEmpty
-                          ? p.incomingSparkNote
-                          : 'Invited you to play — match for free to start chatting!',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.indigo,
-                      ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.bolt_rounded,
+                          size: 18,
+                          color: palette.brandOnSurface,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            p.freeTonightText.isNotEmpty
+                                ? p.freeTonightText
+                                : 'Free tonight after 5 PM — tap to play!',
+                            style: TextStyle(
+                              fontSize: 12.8,
+                              fontWeight: FontWeight.w700,
+                              color: palette.brandOnSurface,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
+                  const SizedBox(height: 12),
                 ],
-              ),
-            ),
-            const SizedBox(height: 12),
-          ],
 
-          if (p.bio.trim().isNotEmpty) ...[
-            Text(
-              'Bio',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: palette.textSecondary,
-              ),
-            ),
-            const SizedBox(height: 5),
-            Text(
-              p.bio.trim(),
-              style: TextStyle(
-                fontSize: 14.8,
-                height: 1.44,
-                fontWeight: FontWeight.w400,
-                color: palette.textPrimary,
-              ),
-            ),
-            const SizedBox(height: 16),
-          ],
+                if (p.likedYou) ...[
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: palette.indigoSoft,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.mark_chat_unread_rounded,
+                          size: 18,
+                          color: palette.indigoOnSurface,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            p.incomingSparkNote.isNotEmpty
+                                ? p.incomingSparkNote
+                                : 'Invited you to play — match for free to start chatting!',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: palette.indigoOnSurface,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
 
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                'Hobbies & Sports',
-                style: TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w700,
-                  color: palette.textPrimary,
-                ),
-              ),
-              if (p.sharedHobbies.isNotEmpty)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: palette.emeraldSoft,
-                    borderRadius: BorderRadius.circular(100),
-                  ),
-                  child: Text(
-                    '${p.sharedHobbies.length} in common',
-                    style: const TextStyle(
-                      fontSize: 11.5,
+                if (p.bio.trim().isNotEmpty) ...[
+                  Text(
+                    'Bio',
+                    style: TextStyle(
+                      fontSize: 13,
                       fontWeight: FontWeight.w700,
-                      color: AppColors.matchGreen,
+                      color: palette.textSecondary,
                     ),
                   ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: sortedHobbies
-                .map(
-                  (h) => HobbyPill(
-                    label: h,
-                    isShared: sharedSet.contains(h.toLowerCase()),
+                  const SizedBox(height: 5),
+                  Text(
+                    p.bio.trim(),
+                    style: TextStyle(
+                      fontSize: 14.8,
+                      height: 1.44,
+                      fontWeight: FontWeight.w400,
+                      color: palette.textPrimary,
+                    ),
                   ),
-                )
-                .toList(),
+                  const SizedBox(height: 16),
+                ],
+
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      'Hobbies & Sports',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: palette.textPrimary,
+                      ),
+                    ),
+                    if (p.sharedHobbies.isNotEmpty)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: palette.emeraldSoft,
+                          borderRadius: BorderRadius.circular(100),
+                        ),
+                        child: Text(
+                          '${p.sharedHobbies.length} in common',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: palette.emeraldOnSurface,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: sortedHobbies
+                      .map(
+                        (h) => HobbyPill(
+                          label: h,
+                          isShared: sharedSet.contains(h.toLowerCase()),
+                        ),
+                      )
+                      .toList(),
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -705,95 +784,171 @@ class _HobbySwipeCardState extends State<HobbySwipeCard>
     // Clean non-truncating 2-part location badge ("Malleswaram, Bengaluru" + dedicated proximity pill)
     final locationPrimary = p.cleanLocationLabel;
     final proximityPill = p.distanceLabel.trim();
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
 
     if (p.photos.isNotEmpty) {
       final safeIdx = _photoIndex.clamp(0, p.photos.length - 1);
       final currentPhoto = p.photos[safeIdx];
-      return GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapUp: (details) {
-          if (!widget.isFrontCard) return;
-          if (p.photos.length > 1) {
-            final box = context.findRenderObject() as RenderBox?;
-            final width = box?.size.width ?? 320;
-            final localX = details.localPosition.dx;
-            if (localX < width * 0.38 && safeIdx > 0) {
-              HapticFeedback.selectionClick();
-              setState(() => _photoIndex = safeIdx - 1);
-              return;
-            } else if (localX > width * 0.62 && safeIdx < p.photos.length - 1) {
-              HapticFeedback.selectionClick();
-              setState(() => _photoIndex = safeIdx + 1);
-              return;
-            }
-          }
-          widget.onTapCard?.call();
-        },
-        child: SizedBox(
-          width: double.infinity,
-          height: fillHeight ? double.infinity : 204,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              ProfilePhotoImage(
-                photoData: currentPhoto,
-                fit: BoxFit.cover,
-                memCacheWidth: 720,
-                fallback: Container(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: headerGrad,
+      final portraitPhotoHeight = (178.0 + 34.0 * textScale).clamp(204.0, 260.0);
+
+      return LayoutBuilder(
+        builder: (heroCtx, heroConstraints) {
+          final heroWidth = heroConstraints.maxWidth.isFinite &&
+                  heroConstraints.maxWidth > 0
+              ? heroConstraints.maxWidth
+              : 320.0;
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapUp: (details) {
+              if (!widget.isFrontCard) return;
+              if (p.photos.length > 1) {
+                final localX = details.localPosition.dx;
+                if (localX < heroWidth * 0.38 && safeIdx > 0) {
+                  HapticFeedback.selectionClick();
+                  setState(() => _photoIndex = safeIdx - 1);
+                  return;
+                } else if (localX > heroWidth * 0.62 &&
+                    safeIdx < p.photos.length - 1) {
+                  HapticFeedback.selectionClick();
+                  setState(() => _photoIndex = safeIdx + 1);
+                  return;
+                }
+              }
+              widget.onTapCard?.call();
+            },
+            child: SizedBox(
+              width: double.infinity,
+              height: fillHeight ? double.infinity : portraitPhotoHeight,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ProfilePhotoImage(
+                    photoData: currentPhoto,
+                    fit: BoxFit.cover,
+                    memCacheWidth: 720,
+                    fallback: Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: headerGrad,
+                        ),
+                      ),
                     ),
                   ),
-                ),
-              ),
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Colors.black.withValues(alpha: 0.38),
-                      Colors.transparent,
-                      Colors.black.withValues(alpha: 0.82),
-                    ],
-                    stops: const [0.0, 0.40, 1.0],
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(18, 12, 16, 14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (p.photos.length > 1) ...[
-                      Row(
-                        children: List.generate(p.photos.length, (i) {
-                          return Expanded(
-                            child: Container(
-                              height: 3,
-                              margin: EdgeInsets.only(
-                                right: i == p.photos.length - 1 ? 0 : 6,
-                              ),
-                              decoration: BoxDecoration(
-                                color: i == safeIdx
-                                    ? Colors.white
-                                    : Colors.white.withValues(alpha: 0.38),
-                                borderRadius: BorderRadius.circular(2),
-                              ),
-                            ),
-                          );
-                        }),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.black.withValues(alpha: 0.38),
+                          Colors.transparent,
+                          Colors.black.withValues(alpha: 0.84),
+                        ],
+                        stops: const [0.0, 0.38, 1.0],
                       ),
-                      const SizedBox(height: 10),
-                    ],
-                    _buildTopHeaderPills(p, proximityPill),
-                    const Spacer(),
-                    _buildNameAndLocationRow(p, locationPrimary),
-                  ],
-                ),
+                    ),
+                  ),
+                  LayoutBuilder(
+                    builder: (_, overlayBox) => SingleChildScrollView(
+                      physics: const ClampingScrollPhysics(),
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minHeight: overlayBox.maxHeight.isFinite
+                              ? overlayBox.maxHeight
+                              : 0,
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 10, 12, 12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (p.photos.length > 1) ...[
+                                    Row(
+                                      children: List.generate(p.photos.length, (i) {
+                                        return Expanded(
+                                          child: Container(
+                                            height: 3,
+                                            margin: EdgeInsets.only(
+                                              right: i == p.photos.length - 1
+                                                  ? 0
+                                                  : 6,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: i == safeIdx
+                                                  ? Colors.white
+                                                  : Colors.white
+                                                      .withValues(alpha: 0.38),
+                                              borderRadius:
+                                                  BorderRadius.circular(2),
+                                            ),
+                                          ),
+                                        );
+                                      }),
+                                    ),
+                                    const SizedBox(height: 8),
+                                  ],
+                                  _buildTopHeaderPills(p, proximityPill),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              _buildNameAndLocationRow(p, locationPrimary),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      );
+    }
+
+    Widget monogramColumn({double? minHeight}) {
+      return ConstrainedBox(
+        constraints: BoxConstraints(minHeight: minHeight ?? 0),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: fillHeight
+                ? MainAxisAlignment.spaceBetween
+                : MainAxisAlignment.start,
+            children: [
+              _buildTopHeaderPills(p, proximityPill),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Container(
+                    width: 52,
+                    height: 52,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.22),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white, width: 2),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      _initialsFor(p.name),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(child: _buildNameAndLocationRow(p, locationPrimary)),
+                ],
               ),
             ],
           ),
@@ -807,7 +962,6 @@ class _HobbySwipeCardState extends State<HobbySwipeCard>
       child: Container(
         width: double.infinity,
         height: fillHeight ? double.infinity : null,
-        padding: const EdgeInsets.fromLTRB(18, 16, 16, 16),
         decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topLeft,
@@ -815,39 +969,16 @@ class _HobbySwipeCardState extends State<HobbySwipeCard>
             colors: headerGrad,
           ),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment:
-              fillHeight ? MainAxisAlignment.spaceBetween : MainAxisAlignment.start,
-          children: [
-            _buildTopHeaderPills(p, proximityPill),
-            if (!fillHeight) const SizedBox(height: 14),
-            Row(
-              children: [
-                Container(
-                  width: 54,
-                  height: 54,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.22),
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white, width: 2),
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    _initialsFor(p.name),
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 19,
-                      fontWeight: FontWeight.w800,
-                    ),
+        child: fillHeight
+            ? LayoutBuilder(
+                builder: (_, box) => SingleChildScrollView(
+                  physics: const ClampingScrollPhysics(),
+                  child: monogramColumn(
+                    minHeight: box.maxHeight.isFinite ? box.maxHeight : null,
                   ),
                 ),
-                const SizedBox(width: 12),
-                Expanded(child: _buildNameAndLocationRow(p, locationPrimary)),
-              ],
-            ),
-          ],
-        ),
+              )
+            : monogramColumn(),
       ),
     );
   }
@@ -904,8 +1035,8 @@ class _HobbySwipeCardState extends State<HobbySwipeCard>
               behavior: HitTestBehavior.opaque,
               onTap: widget.onTapCard,
               child: const SizedBox(
-                width: 40,
-                height: 40,
+                width: 48,
+                height: 48,
                 child: Icon(
                   Icons.info_outline_rounded,
                   color: Colors.white,
@@ -943,12 +1074,16 @@ class _HobbySwipeCardState extends State<HobbySwipeCard>
                 ),
               ),
               const SizedBox(width: 6),
-              Text(
-                proximityPill.isNotEmpty ? proximityPill : 'Active after 5 PM',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
+              Flexible(
+                child: Text(
+                  proximityPill.isNotEmpty ? proximityPill : 'Active after 5 PM',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ],
@@ -966,15 +1101,19 @@ class _HobbySwipeCardState extends State<HobbySwipeCard>
               const Icon(
                 Icons.bolt_rounded,
                 size: 14,
-                color: AppColors.matchGreen,
+                color: Color(0xFF0B756C),
               ),
               const SizedBox(width: 2),
-              Text(
-                '${p.matchScore}% Match',
-                style: const TextStyle(
-                  color: AppColors.matchGreen,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
+              Flexible(
+                child: Text(
+                  '${p.matchScore}% Match',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Color(0xFF0B756C),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
             ],
@@ -984,6 +1123,11 @@ class _HobbySwipeCardState extends State<HobbySwipeCard>
     );
   }
 
+  static String _firstRuneUpper(String s) {
+    if (s.isEmpty) return '';
+    return String.fromCharCode(s.runes.first).toUpperCase();
+  }
+
   String _initialsFor(String name) {
     final parts = name
         .trim()
@@ -991,8 +1135,8 @@ class _HobbySwipeCardState extends State<HobbySwipeCard>
         .where((p) => p.isNotEmpty)
         .toList();
     if (parts.isEmpty) return 'AP';
-    if (parts.length == 1) return parts.first[0].toUpperCase();
-    return (parts.first[0] + parts.last[0]).toUpperCase();
+    if (parts.length == 1) return _firstRuneUpper(parts.first);
+    return _firstRuneUpper(parts.first) + _firstRuneUpper(parts.last);
   }
 
   Widget _vitalChip(IconData icon, String text, AppPalette palette) {
@@ -1001,14 +1145,16 @@ class _HobbySwipeCardState extends State<HobbySwipeCard>
       children: [
         Icon(icon, size: 15, color: palette.textSecondary),
         const SizedBox(width: 4),
-        Text(
-          text,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 12.2,
-            fontWeight: FontWeight.w600,
-            color: palette.textSecondary,
+        Flexible(
+          child: Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12.2,
+              fontWeight: FontWeight.w600,
+              color: palette.textSecondary,
+            ),
           ),
         ),
       ],

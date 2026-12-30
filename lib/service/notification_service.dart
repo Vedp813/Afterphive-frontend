@@ -82,7 +82,17 @@ class NotificationService {
         sound: true,
       );
 
-      final tok = await messaging.getToken();
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+        try {
+          await messaging
+              .getAPNSToken()
+              .timeout(const Duration(seconds: 3));
+        } catch (_) {}
+      }
+
+      final tok = await messaging
+          .getToken()
+          .timeout(const Duration(seconds: 6));
       if (tok != null && tok.isNotEmpty) {
         _registeredFcmToken = tok;
         final platform = kIsWeb
@@ -135,6 +145,10 @@ class NotificationService {
     }
   }
 
+  static Future<void> closeSocketOnly() async {
+    await _userSocket.close();
+  }
+
   static Future<void> disconnect(ApiService api) async {
     await _userSocket.close();
     await _fcmSub?.cancel();
@@ -142,8 +156,13 @@ class NotificationService {
     await _tokenRefreshSub?.cancel();
     _tokenRefreshSub = null;
     if (_registeredFcmToken != null && _registeredFcmToken!.isNotEmpty) {
-      await api.removeFcmToken(_registeredFcmToken!);
+      final tok = _registeredFcmToken!;
       _registeredFcmToken = null;
+      try {
+        await api
+            .removeFcmToken(tok)
+            .timeout(const Duration(seconds: 3));
+      } catch (_) {}
     }
   }
 

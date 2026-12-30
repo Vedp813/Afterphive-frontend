@@ -106,6 +106,18 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
       );
       if (!upgraded || !context.mounted) return;
     }
+    if (beacon.isRsvped) {
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => ChatRoomScreen(
+            conversationId: beacon.conversationId,
+            fallbackTitle: beacon.groupTitle,
+            fallbackEmoji: beacon.emoji,
+          ),
+        ),
+      );
+      return;
+    }
     try {
       HapticFeedback.mediumImpact();
       final conv = await provider.rsvpTonightBeacon(beacon);
@@ -141,6 +153,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     showModalBottomSheet<void>(
       context: context,
       useSafeArea: true,
+      isScrollControlled: true,
       backgroundColor: palette.card,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
@@ -302,10 +315,10 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                                       ),
                                       child: Text(
                                         '${p.matchScore}% Match',
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 11.8,
                                           fontWeight: FontWeight.w800,
-                                          color: AppColors.matchGreen,
+                                          color: palette.emeraldOnSurface,
                                         ),
                                       ),
                                     ),
@@ -335,6 +348,10 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                           ),
                           PopupMenuButton<String>(
                             tooltip: 'Safety options',
+                            constraints: const BoxConstraints(
+                              minWidth: 48,
+                              minHeight: 48,
+                            ),
                             icon: Icon(
                               Icons.more_vert_rounded,
                               color: palette.textSecondary,
@@ -346,7 +363,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                                   title: 'Report ${p.name}',
                                 );
                                 if (reason != null) {
-                                  await provider.api.reportUser(
+                                  await provider.reportUserProfile(
                                     p.id,
                                     reason: reason,
                                   );
@@ -373,8 +390,8 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                                 }
                               }
                             },
-                            itemBuilder: (_) => const [
-                              PopupMenuItem(
+                            itemBuilder: (_) => [
+                              const PopupMenuItem(
                                 value: 'report',
                                 child: Text('Report Profile'),
                               ),
@@ -382,7 +399,9 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                                 value: 'block',
                                 child: Text(
                                   'Block User',
-                                  style: TextStyle(color: AppColors.danger),
+                                  style: TextStyle(
+                                    color: palette.dangerOnSurface,
+                                  ),
                                 ),
                               ),
                             ],
@@ -399,10 +418,10 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                           ),
                           child: Row(
                             children: [
-                              const Icon(
+                              Icon(
                                 Icons.bolt_rounded,
                                 size: 18,
-                                color: AppColors.brand,
+                                color: palette.brandOnSurface,
                               ),
                               const SizedBox(width: 8),
                               Expanded(
@@ -410,10 +429,10 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                                   p.freeTonightText.isNotEmpty
                                       ? p.freeTonightText
                                       : 'Free tonight after 5 PM',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w700,
-                                    color: AppColors.brand,
+                                    color: palette.brandOnSurface,
                                   ),
                                 ),
                               ),
@@ -452,19 +471,19 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                           ),
                           child: Row(
                             children: [
-                              const Icon(
+                              Icon(
                                 Icons.auto_awesome_rounded,
                                 size: 17,
-                                color: AppColors.matchGreen,
+                                color: palette.emeraldOnSurface,
                               ),
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
                                   p.matchReason,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w600,
-                                    color: AppColors.matchGreen,
+                                    color: palette.emeraldOnSurface,
                                   ),
                                 ),
                               ),
@@ -558,7 +577,12 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                       child: ElevatedButton.icon(
                         onPressed: () {
                           Navigator.pop(ctx);
-                          _cardController.swipeRight();
+                          final feed = provider.discoverFeed;
+                          if (feed.isNotEmpty && feed.first.id == p.id) {
+                            _cardController.swipeRight();
+                          } else {
+                            _handleSwipe(context, p, 'like');
+                          }
                         },
                         icon: const Icon(Icons.favorite_rounded, size: 17),
                         label: const Text("Let's Play"),
@@ -591,15 +615,6 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
       return;
     }
 
-    final shared = target.sharedHobbies;
-    String selectedHobby = shared.isNotEmpty
-        ? shared.first
-        : (target.hobbies.isNotEmpty ? target.hobbies.first : 'Evening Walk');
-    final firstName = target.name.split(' ').first;
-    final noteCtrl = TextEditingController(
-      text: 'Hey $firstName! Down for $selectedHobby after 6 PM?',
-    );
-
     showModalBottomSheet<void>(
       context: context,
       useSafeArea: true,
@@ -608,93 +623,17 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheetState) => SafeArea(
-          child: SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(
-              20,
-              16,
-              20,
-              MediaQuery.viewInsetsOf(ctx).bottom + 24,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: palette.border,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  'Send a note to ${target.name}',
-                  style: TextStyle(
-                    fontSize: 19,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.3,
-                    color: palette.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Pick an activity to suggest — your message goes straight into chat when you match.',
-                  style: TextStyle(fontSize: 13.5, color: palette.textSecondary),
-                ),
-                const SizedBox(height: 14),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: target.hobbies.take(5).map((h) {
-                    return HobbyPill(
-                      label: h,
-                      isSelected: selectedHobby == h,
-                      compact: true,
-                      onTap: () {
-                        setSheetState(() {
-                          selectedHobby = h;
-                          noteCtrl.text =
-                              'Hey $firstName! Down for $h after 6 PM?';
-                        });
-                      },
-                    );
-                  }).toList(),
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: noteCtrl,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                    hintText: 'Add a quick note...',
-                  ),
-                ),
-                const SizedBox(height: 16),
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton.icon(
-                    onPressed: () {
-                      Navigator.pop(ctx);
-                      _handleSwipe(
-                        context,
-                        target,
-                        'spark',
-                        note: noteCtrl.text,
-                        hobbyFocus: selectedHobby,
-                      );
-                    },
-                    icon: const Icon(Icons.send_rounded, size: 17),
-                    label: const Text('Send Note & Connect'),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+      builder: (_) => _SparkNoteSheet(
+        target: target,
+        onSend: (note, hobbyFocus) {
+          _handleSwipe(
+            context,
+            target,
+            'spark',
+            note: note,
+            hobbyFocus: hobbyFocus,
+          );
+        },
       ),
     );
   }
@@ -759,12 +698,12 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                             color: palette.emeraldSoft,
                             borderRadius: BorderRadius.circular(100),
                           ),
-                          child: const Text(
+                          child: Text(
                             'Free to Accept',
                             style: TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w700,
-                              color: AppColors.matchGreen,
+                              color: palette.emeraldOnSurface,
                             ),
                           ),
                         ),
@@ -925,23 +864,32 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     final filterOptions = <String>['All', ...(me?.hobbies ?? [])];
     final size = MediaQuery.sizeOf(context);
     final isLandscape = size.width > size.height * 1.1;
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final filterBarHeight = (36.0 + 16.0 * textScale).clamp(48.0, 74.0);
+    final beaconRailHeight = (54.0 + 28.0 * textScale).clamp(72.0, 118.0);
+    final compactHeader = size.width < 360 || textScale > 1.35;
 
     return SafeArea(
       bottom: false,
       child: Column(
         children: [
-          // Top Header Row (48x48dp accessible controls)
+          // Top Header Row (48x48dp accessible controls, scalable Text.rich, 320px@2.0x safe)
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 8, 2),
+            padding: EdgeInsets.fromLTRB(
+              compactHeader ? 14 : 20,
+              4,
+              compactHeader ? 4 : 8,
+              2,
+            ),
             child: Row(
               children: [
                 Expanded(
-                  child: RichText(
+                  child: Text.rich(
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    text: TextSpan(
+                    TextSpan(
                       style: TextStyle(
-                        fontSize: 23,
+                        fontSize: compactHeader ? 20 : 23,
                         fontWeight: FontWeight.w800,
                         letterSpacing: -0.7,
                         color: palette.textPrimary,
@@ -968,9 +916,9 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                           const BoxConstraints(minHeight: 48, minWidth: 48),
                       child: Center(
                         child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 7,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: compactHeader ? 7 : 10,
+                            vertical: 6,
                           ),
                           decoration: BoxDecoration(
                             color: provider.hasLikesRemaining
@@ -988,20 +936,20 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                             children: [
                               Icon(
                                 Icons.favorite_rounded,
-                                size: 14,
+                                size: 13,
                                 color: provider.hasLikesRemaining
                                     ? AppColors.brand
                                     : palette.textSecondary,
                               ),
-                              const SizedBox(width: 4),
+                              const SizedBox(width: 3),
                               Text(
                                 '${provider.dailyLikesRemaining}/${AppProvider.dailyLikesMax}',
                                 style: TextStyle(
-                                  fontSize: 12.5,
+                                  fontSize: compactHeader ? 11.5 : 12.5,
                                   fontWeight: FontWeight.w800,
                                   color: provider.hasLikesRemaining
                                       ? palette.textPrimary
-                                      : AppColors.brand,
+                                      : palette.brandOnSurface,
                                 ),
                               ),
                             ],
@@ -1011,7 +959,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(width: 4),
+                const SizedBox(width: 2),
                 Semantics(
                   button: true,
                   label: 'Play Invites (${provider.likesYou.length} waiting)',
@@ -1023,9 +971,9 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                           const BoxConstraints(minHeight: 48, minWidth: 48),
                       child: Center(
                         child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 7,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: compactHeader ? 7 : 10,
+                            vertical: 6,
                           ),
                           decoration: BoxDecoration(
                             color: provider.likesYou.isNotEmpty
@@ -1043,19 +991,21 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                             children: [
                               Icon(
                                 Icons.mark_email_unread_outlined,
-                                size: 15,
+                                size: 14,
                                 color: provider.likesYou.isNotEmpty
-                                    ? AppColors.brand
+                                    ? palette.brandOnSurface
                                     : palette.textSecondary,
                               ),
-                              const SizedBox(width: 4),
+                              const SizedBox(width: 3),
                               Text(
-                                '${provider.likesYou.length}',
+                                provider.likesYou.length > 99
+                                    ? '99+'
+                                    : '${provider.likesYou.length}',
                                 style: TextStyle(
-                                  fontSize: 12.5,
+                                  fontSize: compactHeader ? 11.5 : 12.5,
                                   fontWeight: FontWeight.w800,
                                   color: provider.likesYou.isNotEmpty
-                                      ? AppColors.brand
+                                      ? palette.brandOnSurface
                                       : palette.textPrimary,
                                 ),
                               ),
@@ -1082,152 +1032,166 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                   icon: Icon(
                     Icons.tune_rounded,
                     color: palette.textPrimary,
-                    size: 21,
+                    size: 20,
                   ),
                 ),
               ],
             ),
           ),
 
-          // Filter Chips + 1-Tap "Free Tonight?" Flare Toggle (>= 48dp hit targets)
-          SizedBox(
-            height: 48,
-            child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              scrollDirection: Axis.horizontal,
-              itemCount: filterOptions.length + 1,
-              separatorBuilder: (_, _) => const SizedBox(width: 8),
-              itemBuilder: (_, idx) {
-                if (idx == 0) {
-                  final flareOn = me?.isFreeTonight == true;
-                  return Semantics(
-                    button: true,
-                    selected: flareOn,
-                    label: flareOn
-                        ? 'Free Tonight flare active. Tap to turn off'
-                        : 'Turn on Free Tonight flare',
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(100),
-                      onTap: () async {
-                        if (provider.isGuest) {
-                          showGuestUpgradeSheet(
-                            context,
-                            actionLabel: 'post a Free Tonight flare',
-                          );
-                          return;
-                        }
-                        HapticFeedback.lightImpact();
-                        try {
-                          await provider.toggleFreeTonightFlare(
-                            active: !flareOn,
-                            activity: me != null && me.hobbies.isNotEmpty
-                                ? me.hobbies.first
-                                : null,
-                          );
-                        } catch (_) {}
-                      },
-                      child: Center(
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 160),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 13,
-                            vertical: 8,
-                          ),
-                          decoration: BoxDecoration(
-                            color: flareOn ? AppColors.brand : palette.brandSoft,
-                            borderRadius: BorderRadius.circular(100),
-                            border: Border.all(
-                              color: AppColors.brand.withValues(alpha: 0.45),
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.bolt_rounded,
-                                size: 15,
-                                color: flareOn ? Colors.white : AppColors.brand,
+          // Filter Chips + 1-Tap "Free Tonight?" Flare Toggle (>= 48x48dp hit targets)
+          if (!isLandscape || size.height >= 420)
+            SizedBox(
+              height: filterBarHeight,
+              child: ListView.separated(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                scrollDirection: Axis.horizontal,
+                itemCount: filterOptions.length + 1,
+                separatorBuilder: (_, _) => const SizedBox(width: 8),
+                itemBuilder: (_, idx) {
+                  if (idx == 0) {
+                    final flareOn = me?.isFreeTonight == true;
+                    return Semantics(
+                      button: true,
+                      selected: flareOn,
+                      label: flareOn
+                          ? 'Free Tonight flare active. Tap to turn off'
+                          : 'Turn on Free Tonight flare',
+                      child: ConstrainedBox(
+                        constraints:
+                            const BoxConstraints(minWidth: 48, minHeight: 48),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(100),
+                          onTap: () async {
+                            if (provider.isGuest) {
+                              showGuestUpgradeSheet(
+                                context,
+                                actionLabel: 'post a Free Tonight flare',
+                              );
+                              return;
+                            }
+                            HapticFeedback.lightImpact();
+                            try {
+                              await provider.toggleFreeTonightFlare(
+                                active: !flareOn,
+                                activity: me != null && me.hobbies.isNotEmpty
+                                    ? me.hobbies.first
+                                    : null,
+                              );
+                            } catch (_) {}
+                          },
+                          child: Center(
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 160),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 13,
+                                vertical: 8,
                               ),
-                              const SizedBox(width: 4),
-                              Text(
-                                flareOn ? 'Free Tonight ✓' : 'Free Tonight?',
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w800,
-                                  color:
-                                      flareOn ? Colors.white : AppColors.brand,
+                              decoration: BoxDecoration(
+                                color:
+                                    flareOn ? AppColors.brand : palette.brandSoft,
+                                borderRadius: BorderRadius.circular(100),
+                                border: Border.all(
+                                  color: AppColors.brand.withValues(alpha: 0.45),
                                 ),
                               ),
-                            ],
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.bolt_rounded,
+                                    size: 15,
+                                    color: flareOn
+                                        ? Colors.white
+                                        : palette.brandOnSurface,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    flareOn ? 'Free Tonight ✓' : 'Free Tonight?',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: flareOn
+                                          ? Colors.white
+                                          : palette.brandOnSurface,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  }
+
+                  final hobby = filterOptions[idx - 1];
+                  final active = provider.selectedHobbyFilter == hobby;
+                  return Semantics(
+                    button: true,
+                    selected: active,
+                    label: hobby == 'All' ? 'Filter For You' : 'Filter $hobby',
+                    child: ConstrainedBox(
+                      constraints:
+                          const BoxConstraints(minWidth: 48, minHeight: 48),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(100),
+                        onTap: () => provider.setHobbyFilter(hobby),
+                        child: Center(
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 160),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: active ? palette.textPrimary : palette.card,
+                              borderRadius: BorderRadius.circular(100),
+                              border: active
+                                  ? null
+                                  : Border.all(color: palette.hairline),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (hobby != 'All') ...[
+                                  Icon(
+                                    HobbyIcons.forHobby(hobby),
+                                    size: 14,
+                                    color: active
+                                        ? palette.canvas
+                                        : palette.textSecondary,
+                                  ),
+                                  const SizedBox(width: 5),
+                                ],
+                                Text(
+                                  hobby == 'All' ? 'For You' : hobby,
+                                  style: TextStyle(
+                                    fontSize: 12.8,
+                                    fontWeight: active
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                    color: active
+                                        ? palette.canvas
+                                        : palette.textPrimary,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
                     ),
                   );
-                }
-
-                final hobby = filterOptions[idx - 1];
-                final active = provider.selectedHobbyFilter == hobby;
-                return Semantics(
-                  button: true,
-                  selected: active,
-                  label: hobby == 'All' ? 'Filter For You' : 'Filter $hobby',
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(100),
-                    onTap: () => provider.setHobbyFilter(hobby),
-                    child: Center(
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 160),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: active ? palette.textPrimary : palette.card,
-                          borderRadius: BorderRadius.circular(100),
-                          border: active
-                              ? null
-                              : Border.all(color: palette.hairline),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (hobby != 'All') ...[
-                              Icon(
-                                HobbyIcons.forHobby(hobby),
-                                size: 14,
-                                color: active
-                                    ? palette.canvas
-                                    : palette.textSecondary,
-                              ),
-                              const SizedBox(width: 5),
-                            ],
-                            Text(
-                              hobby == 'All' ? 'For You' : hobby,
-                              style: TextStyle(
-                                fontSize: 12.8,
-                                fontWeight:
-                                    active ? FontWeight.w700 : FontWeight.w500,
-                                color: active
-                                    ? palette.canvas
-                                    : palette.textPrimary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              },
+                },
+              ),
             ),
-          ),
 
           // "Happening Tonight (5–10 PM)" Live Spontaneous Beacons Rail (portrait)
           if (!isLandscape && beacons.isNotEmpty) ...[
             const SizedBox(height: 4),
             SizedBox(
-              height: 66,
+              height: beaconRailHeight,
               child: ListView.separated(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 scrollDirection: Axis.horizontal,
@@ -1241,16 +1205,16 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
             ),
           ],
 
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
 
           // Friendly 0/10 Likes Banner
           if (!provider.hasLikesRemaining && !provider.isGuest)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
               child: Container(
                 width: double.infinity,
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 decoration: BoxDecoration(
                   color: palette.brandSoft,
                   borderRadius: BorderRadius.circular(12),
@@ -1258,10 +1222,12 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                 child: Text(
                   'All 10 free daily likes used — resets at ${provider.resetCountdownText} (or join open Squads anytime!)',
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 12,
+                  maxLines: isLandscape ? 1 : 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11.8,
                     fontWeight: FontWeight.w700,
-                    color: AppColors.brand,
+                    color: palette.brandOnSurface,
                   ),
                 ),
               ),
@@ -1270,7 +1236,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
           // Main Card Stack + Responsive Portrait/Landscape Action Dock
           Expanded(
             child: Padding(
-              padding: EdgeInsets.fromLTRB(16, 0, 16, isLandscape ? 10 : 0),
+              padding: EdgeInsets.fromLTRB(16, 0, 16, isLandscape ? 8 : 0),
               child: provider.loadingFeed && feed.isEmpty
                   ? const Center(
                       child: CircularProgressIndicator(color: AppColors.brand),
@@ -1287,17 +1253,12 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                                     provider,
                                   ),
                                 ),
-                                const SizedBox(width: 14),
-                                Column(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceEvenly,
-                                  children: _buildActionButtons(
-                                    context,
-                                    feed.first,
-                                    provider,
-                                    palette,
-                                    compact: true,
-                                  ),
+                                const SizedBox(width: 12),
+                                _buildLandscapeActionDock(
+                                  context,
+                                  feed.first,
+                                  provider,
+                                  palette,
                                 ),
                               ],
                             )
@@ -1307,7 +1268,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
 
           if (!isLandscape && feed.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.fromLTRB(24, 10, 24, 12),
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 10),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                 children: _buildActionButtons(
@@ -1315,11 +1276,53 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                   feed.first,
                   provider,
                   palette,
-                  compact: false,
+                  compact: size.height < 640,
                 ),
               ),
             ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildLandscapeActionDock(
+    BuildContext context,
+    UserProfile topProfile,
+    AppProvider provider,
+    AppPalette palette,
+  ) {
+    final btns = _buildActionButtons(
+      context,
+      topProfile,
+      provider,
+      palette,
+      compact: true,
+    );
+    // 2x2 grid (~108dp tall) fits comfortably inside 800x360 landscape even at 2.0x scale + banners!
+    return Center(
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                btns[0],
+                const SizedBox(width: 8),
+                btns[1],
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                btns[2],
+                const SizedBox(width: 8),
+                btns[3],
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1400,7 +1403,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                   style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w800,
-                    color: b.isRsvped ? AppColors.matchGreen : Colors.white,
+                    color: b.isRsvped ? palette.emeraldOnSurface : Colors.white,
                   ),
                 ),
               ),
@@ -1450,7 +1453,10 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
           profile: feed.first,
           catalog: provider.catalog,
           isFrontCard: true,
-          canLike: !provider.isGuest && provider.hasLikesRemaining,
+          canLike: !provider.isGuest &&
+              (provider.hasLikesRemaining ||
+                  feed.first.likedYou ||
+                  provider.likesYou.any((u) => u.id == feed.first.id)),
           controller: _cardController,
           onDragProgress: (p) => _dragProgress.value = p,
           onLike: () => _handleSwipe(context, feed.first, 'like'),
@@ -1470,7 +1476,10 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     required bool compact,
   }) {
     final double smallSize = 48;
-    final double largeSize = compact ? 52 : 58;
+    final double largeSize = compact ? 50 : 58;
+    final bool canLikeFreeOrQuota = provider.hasLikesRemaining ||
+        topProfile.likedYou ||
+        provider.likesYou.any((u) => u.id == topProfile.id);
 
     return [
       _actionCircle(
@@ -1507,7 +1516,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
       _actionCircle(
         semanticsLabel: 'Send opening note to ${topProfile.name}',
         icon: Icons.chat_bubble_outline_rounded,
-        iconColor: AppColors.indigo,
+        iconColor: palette.indigoOnSurface,
         bg: palette.indigoSoft,
         size: compact ? 48 : 50,
         palette: palette,
@@ -1519,12 +1528,11 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
       _actionCircle(
         semanticsLabel: 'Invite ${topProfile.name} to play',
         icon: Icons.favorite_rounded,
-        iconColor:
-            provider.hasLikesRemaining ? Colors.white : palette.textSecondary,
-        bg: provider.hasLikesRemaining ? AppColors.brand : palette.subtle,
+        iconColor: canLikeFreeOrQuota ? Colors.white : palette.textSecondary,
+        bg: canLikeFreeOrQuota ? AppColors.brand : palette.subtle,
         size: largeSize,
         palette: palette,
-        glowColor: provider.hasLikesRemaining ? AppColors.brand : null,
+        glowColor: canLikeFreeOrQuota ? AppColors.brand : null,
         onTap: () {
           HapticFeedback.mediumImpact();
           if (provider.isGuest) {
@@ -1534,7 +1542,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
             );
             return;
           }
-          if (!provider.hasLikesRemaining) {
+          if (!canLikeFreeOrQuota) {
             _showDailyLikesSheet(context, triggeredByLimit: true);
             return;
           }
@@ -1691,6 +1699,136 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
               ],
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SparkNoteSheet extends StatefulWidget {
+  final UserProfile target;
+  final void Function(String note, String hobbyFocus) onSend;
+
+  const _SparkNoteSheet({
+    required this.target,
+    required this.onSend,
+  });
+
+  @override
+  State<_SparkNoteSheet> createState() => _SparkNoteSheetState();
+}
+
+class _SparkNoteSheetState extends State<_SparkNoteSheet> {
+  late String _selectedHobby;
+  late final TextEditingController _noteCtrl;
+
+  String get _shortFirstName {
+    final first = widget.target.name.trim().split(RegExp(r'\s+')).first;
+    return first.isEmpty ? 'there' : first;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    final shared = widget.target.sharedHobbies;
+    _selectedHobby = shared.isNotEmpty
+        ? shared.first
+        : (widget.target.hobbies.isNotEmpty
+            ? widget.target.hobbies.first
+            : 'Evening Walk');
+    _noteCtrl = TextEditingController(
+      text: 'Hey $_shortFirstName! Down for $_selectedHobby after 6 PM?',
+    );
+  }
+
+  @override
+  void dispose() {
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          16,
+          20,
+          MediaQuery.viewInsetsOf(context).bottom + 24,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: palette.border,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Send a note to ${widget.target.name}',
+              style: TextStyle(
+                fontSize: 19,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.3,
+                color: palette.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Pick an activity to suggest — your message goes straight into chat when you match.',
+              style: TextStyle(fontSize: 13.5, color: palette.textSecondary),
+            ),
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: widget.target.hobbies.take(5).map((h) {
+                return HobbyPill(
+                  label: h,
+                  isSelected: _selectedHobby == h,
+                  compact: true,
+                  onTap: () {
+                    setState(() {
+                      _selectedHobby = h;
+                      _noteCtrl.text =
+                          'Hey $_shortFirstName! Down for $h after 6 PM?';
+                    });
+                  },
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _noteCtrl,
+              maxLines: 2,
+              maxLength: 240,
+              decoration: const InputDecoration(
+                hintText: 'Add a quick note...',
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: () {
+                  final text = _noteCtrl.text.trim();
+                  Navigator.pop(context);
+                  widget.onSend(text, _selectedHobby);
+                },
+                icon: const Icon(Icons.send_rounded, size: 17),
+                label: const Text('Send Note & Connect'),
+              ),
+            ),
+          ],
         ),
       ),
     );

@@ -23,6 +23,7 @@ class _MainShellState extends State<MainShell> {
   int _index = 0;
   bool _showingMatchDialog = false;
   bool _showingNotifPrimer = false;
+  bool _handlingDeepLink = false;
 
   static const List<Widget> _pages = [
     DiscoverScreen(),
@@ -34,13 +35,51 @@ class _MainShellState extends State<MainShell> {
   void _checkQueuedModals(AppProvider provider) {
     final me = provider.currentUser;
     if (me == null || !mounted) return;
+    if (ModalRoute.of(context)?.isCurrent != true) return;
+
+    // 0. Incoming Game Pass Deep Link (`afterphive://plan/<short_code>` or `/plan/<short_code>`)
+    final pendingCode = provider.pendingGamePassShortCode;
+    if (pendingCode != null && !_handlingDeepLink) {
+      _handlingDeepLink = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) {
+          _handlingDeepLink = false;
+          return;
+        }
+        final code = provider.takePendingGamePassShortCode();
+        if (code != null && code.isNotEmpty) {
+          try {
+            final passData = await provider.api.fetchGamePass(code);
+            final convId = (passData['conversation_id'] ?? '').toString();
+            if (mounted && convId.isNotEmpty) {
+              await Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => ChatRoomScreen(
+                    conversationId: convId,
+                    fallbackTitle:
+                        (passData['group_title'] ?? 'Game Pass').toString(),
+                    fallbackEmoji: (passData['emoji'] ?? '🏸').toString(),
+                  ),
+                ),
+              );
+              if (mounted) {
+                provider.loadConversations();
+                provider.loadPublicGroups();
+              }
+            }
+          } catch (_) {}
+        }
+        _handlingDeepLink = false;
+      });
+      return;
+    }
 
     // 1. FIFO Match Celebration Queue — never drops matches on rapid swipes!
     final nextMatch = provider.nextQueuedMatchCelebration;
     if (nextMatch != null && !_showingMatchDialog) {
       _showingMatchDialog = true;
       WidgetsBinding.instance.addPostFrameCallback((_) async {
-        if (!mounted) {
+        if (!mounted || ModalRoute.of(context)?.isCurrent != true) {
           _showingMatchDialog = false;
           return;
         }
@@ -54,23 +93,25 @@ class _MainShellState extends State<MainShell> {
               me: me,
               partner: partner,
               sharedHobbies: nextMatch.sharedHobbies,
-              onOpenChat: (icebreaker) async {
-                if (icebreaker != null && icebreaker.trim().isNotEmpty) {
-                  try {
-                    await provider.api.sendTextMessage(convId, icebreaker);
-                  } catch (_) {}
-                }
-                if (mounted) {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => ChatRoomScreen(
-                        conversationId: convId,
-                        fallbackTitle: partner.name,
-                        fallbackEmoji: partner.avatarEmoji,
-                      ),
+              onOpenChat: (icebreaker) {
+                if (!mounted) return;
+                Navigator.of(context)
+                    .push(
+                  MaterialPageRoute(
+                    builder: (_) => ChatRoomScreen(
+                      conversationId: convId,
+                      fallbackTitle: partner.name,
+                      fallbackEmoji: partner.avatarEmoji,
+                      initialIcebreaker: icebreaker,
                     ),
-                  );
-                }
+                  ),
+                )
+                    .then((_) {
+                  if (mounted) {
+                    provider.loadConversations();
+                    provider.loadLikesYouAndMatches();
+                  }
+                });
               },
             ),
           );
@@ -89,7 +130,7 @@ class _MainShellState extends State<MainShell> {
         !_showingMatchDialog) {
       _showingNotifPrimer = true;
       WidgetsBinding.instance.addPostFrameCallback((_) async {
-        if (!mounted) {
+        if (!mounted || ModalRoute.of(context)?.isCurrent != true) {
           _showingNotifPrimer = false;
           return;
         }
@@ -125,6 +166,7 @@ class _MainShellState extends State<MainShell> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && _index != 0) {
           HapticFeedback.selectionClick();
+          ScaffoldMessenger.maybeOf(context)?.clearSnackBars();
           setState(() => _index = 0);
         }
       },
@@ -143,12 +185,12 @@ class _MainShellState extends State<MainShell> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const SizedBox(
+                      SizedBox(
                         width: 12,
                         height: 12,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: AppColors.brand,
+                          color: palette.brandOnSurface,
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -159,10 +201,10 @@ class _MainShellState extends State<MainShell> {
                               : 'Syncing live evening games...',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
-                            color: AppColors.brand,
+                            color: palette.brandOnSurface,
                           ),
                         ),
                       ),
@@ -238,7 +280,7 @@ class _MainShellState extends State<MainShell> {
     int badgeCount = 0,
   }) {
     final active = _index == idx;
-    final color = active ? AppColors.brand : palette.textTertiary;
+    final color = active ? palette.brandOnSurface : palette.textTertiary;
 
     return Expanded(
       child: Semantics(
@@ -249,6 +291,9 @@ class _MainShellState extends State<MainShell> {
           behavior: HitTestBehavior.opaque,
           onTap: () {
             HapticFeedback.selectionClick();
+            if (_index != idx) {
+              ScaffoldMessenger.maybeOf(context)?.clearSnackBars();
+            }
             setState(() => _index = idx);
             final provider = context.read<AppProvider>();
             if (idx == 1) {

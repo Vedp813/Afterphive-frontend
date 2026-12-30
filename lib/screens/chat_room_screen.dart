@@ -19,6 +19,7 @@ class ChatRoomScreen extends StatefulWidget {
   final ConversationItem? initialConversation;
   final String? fallbackTitle;
   final String? fallbackEmoji;
+  final String? initialIcebreaker;
 
   const ChatRoomScreen({
     super.key,
@@ -26,6 +27,7 @@ class ChatRoomScreen extends StatefulWidget {
     this.initialConversation,
     this.fallbackTitle,
     this.fallbackEmoji,
+    this.initialIcebreaker,
   });
 
   @override
@@ -40,6 +42,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   bool _hasInputText = false;
   String? _typingName;
   Timer? _typingClearTimer;
+  DateTime _lastTypingSent = DateTime.fromMillisecondsSinceEpoch(0);
   final _msgCtrl = TextEditingController();
   final _scrollCtrl = ScrollController();
   final RealtimeChatSocket _socket = RealtimeChatSocket();
@@ -55,6 +58,23 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       if (has != _hasInputText && mounted) {
         setState(() => _hasInputText = has);
       }
+      if (has && _socket.isConnected) {
+        final now = DateTime.now();
+        if (now.difference(_lastTypingSent).inMilliseconds > 1800) {
+          _lastTypingSent = now;
+          _socket.sendJson(const {'action': 'typing'});
+        }
+      }
+    });
+    // Defer provider state mutations until after frame 1 build completes!
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        unawaited(
+          context
+              .read<AppProvider>()
+              .markConversationAsRead(widget.conversationId),
+        );
+      }
     });
     _initRoom();
   }
@@ -66,15 +86,53 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
     _typingClearTimer?.cancel();
     _pollTimer?.cancel();
-    _socket.close();
+    _pollTimer = null;
+    unawaited(_socket.close());
     _msgCtrl.dispose();
     _scrollCtrl.dispose();
     super.dispose();
   }
 
+  static bool _messagesDiffer(List<ChatMessage> a, List<ChatMessage> b) {
+    if (a.length != b.length) return true;
+    for (int i = 0; i < a.length; i++) {
+      final ma = a[i];
+      final mb = b[i];
+      if (ma.id != mb.id ||
+          ma.isPendingSync != mb.isPendingSync ||
+          ma.text != mb.text) {
+        return true;
+      }
+      final pa = ma.plan;
+      final pb = mb.plan;
+      if ((pa == null) != (pb == null)) return true;
+      if (pa != null && pb != null) {
+        if (pa.rsvpUserIds.length != pb.rsvpUserIds.length ||
+            pa.waitlistUserIds.length != pb.waitlistUserIds.length ||
+            pa.vouchedUserIds.length != pb.vouchedUserIds.length ||
+            pa.vouchedByUserIds.length != pb.vouchedByUserIds.length) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  List<ChatMessage> _mergeWithPendingOffline(List<ChatMessage> serverMsgs) {
+    final pending = _messages.where((m) => m.isPendingSync).toList();
+    if (pending.isEmpty) return serverMsgs;
+    final syncedClientIds = serverMsgs
+        .map((m) => m.clientMessageId ?? m.id)
+        .where((s) => s.isNotEmpty)
+        .toSet();
+    final stillPending =
+        pending.where((p) => !syncedClientIds.contains(p.id)).toList();
+    if (stillPending.isEmpty) return serverMsgs;
+    return [...serverMsgs, ...stillPending];
+  }
+
   Future<void> _initRoom() async {
     final provider = context.read<AppProvider>();
-    unawaited(provider.markConversationAsRead(widget.conversationId));
 
     try {
       final results = await Future.wait([
@@ -91,6 +149,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       if (mounted) setState(() => _loading = false);
     }
 
+    if (!mounted) return;
+    final initialIce = widget.initialIcebreaker?.trim();
+    if (initialIce != null && initialIce.isNotEmpty) {
+      unawaited(_sendText(initialIce));
+    }
+
     final token = provider.api.accessToken;
     if (token != null && token.isNotEmpty) {
       final wsRoot = wsRootFromApiBase(provider.api.baseUrl);
@@ -99,17 +163,27 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       await _socket.connect(wsUrl: wsUrl, onEvent: _onSocketEvent);
     }
 
-    _pollTimer = Timer.periodic(const Duration(seconds: 6), (_) async {
-      if (!mounted) return;
+    if (!mounted) {
+      unawaited(_socket.close());
+      return;
+    }
+
+    _pollTimer?.cancel();
+    _pollTimer = Timer.periodic(const Duration(seconds: 6), (timer) async {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
       try {
         final latest =
             await provider.api.fetchMessages(widget.conversationId);
-        if (!mounted) return;
-        if (latest.length != _messages.length ||
-            (latest.isNotEmpty &&
-                _messages.isNotEmpty &&
-                latest.last.id != _messages.last.id)) {
-          setState(() => _messages = latest);
+        if (!mounted) {
+          timer.cancel();
+          return;
+        }
+        final merged = _mergeWithPendingOffline(latest);
+        if (_messagesDiffer(_messages, merged)) {
+          setState(() => _messages = merged);
         }
       } catch (_) {}
     });
@@ -286,12 +360,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     showModalBottomSheet<void>(
       context: context,
       useSafeArea: true,
+      isScrollControlled: true,
       backgroundColor: palette.card,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) => SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(22, 14, 22, 24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -319,8 +394,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         const Text(
                           'AFTERPHIVE GAME PASS',
@@ -328,7 +406,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                             fontSize: 11,
                             fontWeight: FontWeight.w800,
                             letterSpacing: 0.8,
-                            color: AppColors.brand,
+                            color: Color(0xFFFF8566),
                           ),
                         ),
                         Container(
@@ -342,6 +420,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                           ),
                           child: Text(
                             plan.hobby,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
@@ -455,22 +535,21 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       }
     }
 
-    final candidates = plan.rsvpUserIds;
-    final selected = <String>{
-      ...candidates.where((id) => id != myId),
-      if (candidates.length == 1) myId,
-    };
+    final candidates =
+        plan.rsvpUserIds.where((id) => id != myId).toList();
+    final selected = <String>{...candidates};
 
     showModalBottomSheet<void>(
       context: context,
       useSafeArea: true,
+      isScrollControlled: true,
       backgroundColor: palette.card,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) => SafeArea(
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(22, 14, 22, 24),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -598,12 +677,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     showModalBottomSheet<void>(
       context: context,
       useSafeArea: true,
+      isScrollControlled: true,
       backgroundColor: palette.card,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) => SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -638,15 +718,15 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               ),
               if (!isMine) ...[
                 ListTile(
-                  leading: const Icon(
+                  leading: Icon(
                     Icons.flag_outlined,
-                    color: AppColors.danger,
+                    color: palette.dangerOnSurface,
                   ),
-                  title: const Text(
+                  title: Text(
                     'Report Message',
                     style: TextStyle(
                       fontWeight: FontWeight.w700,
-                      color: AppColors.danger,
+                      color: palette.dangerOnSurface,
                     ),
                   ),
                   subtitle: Text(
@@ -685,15 +765,15 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   },
                 ),
                 ListTile(
-                  leading: const Icon(
+                  leading: Icon(
                     Icons.block_rounded,
-                    color: AppColors.danger,
+                    color: palette.dangerOnSurface,
                   ),
                   title: Text(
                     'Block ${msg.senderName}',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontWeight: FontWeight.w700,
-                      color: AppColors.danger,
+                      color: palette.dangerOnSurface,
                     ),
                   ),
                   subtitle: Text(
@@ -745,17 +825,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final defaultHobby = (_conv?.hobby.isNotEmpty == true)
         ? _conv!.hobby
         : (provider.currentUser?.hobbies.firstOrNull ?? 'Badminton');
-    final hobbyCtrl = TextEditingController(text: defaultHobby);
-    final titleCtrl =
-        TextEditingController(text: 'Evening $defaultHobby Session');
-    final whereCtrl = TextEditingController(
-      text: (_conv?.venueName.isNotEmpty == true)
-          ? _conv!.venueName
-          : '${(_conv?.city ?? "Local").split("·").last.trim()} Court / Park',
-    );
-    final customSpotsCtrl = TextEditingController(text: '8');
-    DateTime selectedDateTime = StructuredSchedulePicker.defaultEveningSlot();
-    int selectedPreset = isGroup ? 4 : 2;
+    final defaultVenue = (_conv?.venueName.isNotEmpty == true)
+        ? _conv!.venueName
+        : '${(_conv?.city ?? "Local").split("·").last.trim()} Court / Park';
 
     showModalBottomSheet<void>(
       context: context,
@@ -765,219 +837,17 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheetState) => SafeArea(
-          child: SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(
-              20,
-              14,
-              20,
-              MediaQuery.viewInsetsOf(ctx).bottom + 24,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: palette.border,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  'Propose a Meetup',
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.4,
-                    color: palette.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  isGroup
-                      ? 'Creates an atomic court-capped Game Pass you can share anywhere!'
-                      : 'Shares a 2-player session invite card in chat.',
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    color: palette.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: hobbyCtrl,
-                  textCapitalization: TextCapitalization.words,
-                  decoration: const InputDecoration(
-                    hintText: 'Sport or activity',
-                    prefixIcon: Icon(Icons.sports_tennis_rounded),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: titleCtrl,
-                  textCapitalization: TextCapitalization.words,
-                  decoration: const InputDecoration(
-                    hintText: 'Session title',
-                    prefixIcon: Icon(Icons.event_note_rounded),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: whereCtrl,
-                  textCapitalization: TextCapitalization.words,
-                  decoration: const InputDecoration(
-                    hintText: 'Venue / Court / Park',
-                    prefixIcon: Icon(Icons.place_outlined),
-                  ),
-                ),
-                const SizedBox(height: 16),
-
-                // Structured Date & Time Chips (zero rotting 'Today · 6:30 PM' raw strings!)
-                StructuredSchedulePicker(
-                  selectedDateTime: selectedDateTime,
-                  onDateTimeChanged: (dt) =>
-                      setSheetState(() => selectedDateTime = dt),
-                ),
-
-                if (isGroup) ...[
-                  const SizedBox(height: 16),
-                  Text(
-                    'Player Spots',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: palette.textSecondary,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      _spotChip('4 · Doubles', 4, selectedPreset, palette, (v) {
-                        setSheetState(() => selectedPreset = v);
-                      }),
-                      _spotChip('6 Spots', 6, selectedPreset, palette, (v) {
-                        setSheetState(() => selectedPreset = v);
-                      }),
-                      _spotChip('10 · 5v5', 10, selectedPreset, palette, (v) {
-                        setSheetState(() => selectedPreset = v);
-                      }),
-                      _spotChip('14 · 7v7', 14, selectedPreset, palette, (v) {
-                        setSheetState(() => selectedPreset = v);
-                      }),
-                      _spotChip('Custom', -1, selectedPreset, palette, (v) {
-                        setSheetState(() => selectedPreset = v);
-                      }),
-                      _spotChip('Open', 0, selectedPreset, palette, (v) {
-                        setSheetState(() => selectedPreset = v);
-                      }),
-                    ],
-                  ),
-                  if (selectedPreset == -1) ...[
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: customSpotsCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        hintText: 'Max spots (e.g. 8)',
-                        prefixIcon: Icon(Icons.people_outline_rounded),
-                      ),
-                    ),
-                  ],
-                ],
-                const SizedBox(height: 18),
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton.icon(
-                    onPressed: () async {
-                      if (titleCtrl.text.trim().isEmpty) return;
-                      int? maxSpots;
-                      if (!isGroup) {
-                        maxSpots = 2;
-                      } else if (selectedPreset > 0) {
-                        maxSpots = selectedPreset;
-                      } else if (selectedPreset == -1) {
-                        final parsed = int.tryParse(customSpotsCtrl.text.trim());
-                        if (parsed != null && parsed >= 2) {
-                          maxSpots = parsed.clamp(2, 200);
-                        }
-                      }
-                      final startsAtIso =
-                          selectedDateTime.toUtc().toIso8601String();
-                      final whenLabel = StructuredScheduleHelper.formatRelative(
-                        startsAtIso: startsAtIso,
-                        includeVenue: false,
-                      );
-                      Navigator.pop(ctx);
-                      try {
-                        final created = await provider.api.sendPlanMessage(
-                          conversationId: widget.conversationId,
-                          hobby: provider.catalog
-                              .normalizeHobby(hobbyCtrl.text.trim().isEmpty
-                                  ? 'Hangout'
-                                  : hobbyCtrl.text.trim()),
-                          title: titleCtrl.text.trim(),
-                          whenText: whenLabel,
-                          startsAt: startsAtIso,
-                          locationText: whereCtrl.text.trim().isEmpty
-                              ? 'TBD'
-                              : whereCtrl.text.trim(),
-                          maxSpots: maxSpots,
-                        );
-                        if (mounted &&
-                            !_messages.any((m) => m.id == created.id)) {
-                          setState(() => _messages = [..._messages, created]);
-                          _scrollToNewest();
-                        }
-                      } catch (e) {
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(e.toString())),
-                          );
-                        }
-                      }
-                    },
-                    icon: const Icon(Icons.calendar_today_rounded, size: 17),
-                    label: const Text('Drop Meetup Game Pass'),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _spotChip(
-    String label,
-    int value,
-    int current,
-    AppPalette palette,
-    ValueChanged<int> onTap,
-  ) {
-    final active = current == value;
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 48),
-      child: ChoiceChip(
-        label: Text(label),
-        selected: active,
-        showCheckmark: false,
-        selectedColor: AppColors.brand,
-        backgroundColor: palette.subtle,
-        side: BorderSide.none,
-        labelStyle: TextStyle(
-          fontSize: 12.8,
-          fontWeight: FontWeight.w700,
-          color: active ? Colors.white : palette.textPrimary,
-        ),
-        onSelected: (_) => onTap(value),
+      builder: (_) => _ProposePlanSheet(
+        conversationId: widget.conversationId,
+        isGroup: isGroup,
+        defaultHobby: defaultHobby,
+        defaultVenue: defaultVenue,
+        onCreated: (created) {
+          if (mounted && !_messages.any((m) => m.id == created.id)) {
+            setState(() => _messages = [..._messages, created]);
+            _scrollToNewest();
+          }
+        },
       ),
     );
   }
@@ -993,12 +863,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     showModalBottomSheet<void>(
       context: context,
       useSafeArea: true,
+      isScrollControlled: true,
       backgroundColor: palette.card,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) => SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1092,10 +963,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final myId = provider.currentUser?.id ?? '';
     final title = _conv?.title ?? widget.fallbackTitle ?? 'Chat';
     final isGroup = _conv?.isGroup == true;
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final responsiveToolbarHeight =
+        (42.0 + 22.0 * textScale).clamp(56.0, 92.0);
 
     return Scaffold(
       backgroundColor: palette.canvas,
       appBar: AppBar(
+        toolbarHeight: responsiveToolbarHeight,
         backgroundColor: palette.card,
         titleSpacing: 0,
         bottom: PreferredSize(
@@ -1116,6 +991,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             const SizedBox(width: 10),
             Expanded(
               child: Column(
+                mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
@@ -1151,6 +1027,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           if (_conv != null && !provider.isGuest)
             PopupMenuButton<String>(
               tooltip: 'Notification Alerts',
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
               color: palette.card,
               surfaceTintColor: Colors.transparent,
               shape: RoundedRectangleBorder(
@@ -1209,6 +1086,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           // Full Google Play UGC Moderation Overflow Menu (for BOTH Public Squads AND 1-on-1 Chats!)
           PopupMenuButton<String>(
             tooltip: 'Chat & Safety Options',
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
             color: palette.card,
             surfaceTintColor: Colors.transparent,
             shape: RoundedRectangleBorder(
@@ -1249,11 +1127,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   title: 'Report ${_conv!.partner!.name}',
                 );
                 if (reason != null && context.mounted) {
-                  await provider.api.reportUser(
+                  await provider.reportUserProfile(
                     _conv!.partner!.id,
                     reason: reason,
                   );
                   if (context.mounted) {
+                    Navigator.pop(context);
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(content: Text('Report submitted.')),
                     );
@@ -1268,11 +1147,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   child: Text('Invite Mutual Matches'),
                 ),
               if (isGroup)
-                const PopupMenuItem(
+                PopupMenuItem(
                   value: 'report_group',
                   child: Text(
                     'Report Group',
-                    style: TextStyle(color: AppColors.danger),
+                    style: TextStyle(color: palette.dangerOnSurface),
                   ),
                 ),
               if (isGroup)
@@ -1286,45 +1165,117 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   child: Text('Report User'),
                 ),
               if (!isGroup && _conv?.partner != null)
-                const PopupMenuItem(
+                PopupMenuItem(
                   value: 'block',
                   child: Text(
                     'Block & Unmatch',
-                    style: TextStyle(color: AppColors.danger),
+                    style: TextStyle(color: palette.dangerOnSurface),
                   ),
                 ),
             ],
           ),
         ],
       ),
-      body: Column(
-        children: [
-          Expanded(
-            child: _loading
-                ? const Center(
-                    child: CircularProgressIndicator(color: AppColors.brand),
-                  )
-                : _messages.isEmpty
-                    ? _buildEmptyIcebreakers(palette)
-                    : ListView.builder(
-                        // `reverse: true` keeps newest messages pinned above the IME keyboard automatically!
-                        reverse: true,
-                        controller: _scrollCtrl,
-                        keyboardDismissBehavior:
-                            ScrollViewKeyboardDismissBehavior.onDrag,
-                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-                        itemCount: _messages.length,
-                        itemBuilder: (_, idx) {
-                          final msg = _messages[_messages.length - 1 - idx];
-                          return _buildMessageItem(
-                            msg,
-                            myId,
-                            isGroup,
-                            palette,
-                          );
-                        },
+      body: Builder(
+        builder: (context) {
+          ChatMessage? latestPlanMsg;
+          for (int i = _messages.length - 1; i >= 0; i--) {
+            if (_messages[i].messageType == 'plan' &&
+                _messages[i].plan != null) {
+              latestPlanMsg = _messages[i];
+              break;
+            }
+          }
+          final hidePinnedForCompactIme =
+              MediaQuery.viewInsetsOf(context).bottom > 0 &&
+                  MediaQuery.sizeOf(context).height < 480;
+          final showPinnedPlan =
+              !_loading && latestPlanMsg != null && !hidePinnedForCompactIme;
+
+          return Column(
+            children: [
+              if (showPinnedPlan)
+                Container(
+                  padding: const EdgeInsets.fromLTRB(14, 4, 8, 4),
+                  decoration: BoxDecoration(
+                    color: palette.brandSoft,
+                    border: Border(
+                      bottom: BorderSide(color: palette.hairline),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.event_available_rounded,
+                        size: 17,
+                        color: palette.brandOnSurface,
                       ),
-          ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '${latestPlanMsg.plan!.liveWhenText} · ${latestPlanMsg.plan!.title}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: palette.textPrimary,
+                          ),
+                        ),
+                      ),
+                      if (_conv?.isPublic != false)
+                        Semantics(
+                          container: true,
+                          button: true,
+                          label:
+                              'Share Game Pass for ${latestPlanMsg.plan!.title}',
+                          child: IconButton(
+                            tooltip: 'Share Game Pass',
+                            constraints: const BoxConstraints(
+                              minWidth: 48,
+                              minHeight: 48,
+                            ),
+                            onPressed: () =>
+                                _openShareGamePassSheet(latestPlanMsg!),
+                            icon: Icon(
+                              Icons.share_rounded,
+                              size: 19,
+                              color: palette.brandOnSurface,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              Expanded(
+                child: _loading
+                    ? const Center(
+                        child:
+                            CircularProgressIndicator(color: AppColors.brand),
+                      )
+                    : _messages.isEmpty
+                        ? _buildEmptyIcebreakers(palette)
+                        : ListView.builder(
+                            // `reverse: true` keeps newest messages pinned above the IME keyboard automatically!
+                            reverse: true,
+                            cacheExtent: 2200,
+                            controller: _scrollCtrl,
+                            keyboardDismissBehavior:
+                                ScrollViewKeyboardDismissBehavior.onDrag,
+                            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                            itemCount: _messages.length,
+                            itemBuilder: (_, idx) {
+                              final msg = _messages[_messages.length - 1 - idx];
+                              return _buildMessageItem(
+                                msg,
+                                myId,
+                                isGroup,
+                                palette,
+                                hasPinnedPlanHeader: showPinnedPlan,
+                              );
+                            },
+                          ),
+              ),
 
           if (_typingName != null)
             Container(
@@ -1356,7 +1307,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             child: Row(
               children: [
                 Semantics(
+                  container: true,
                   button: true,
+                  excludeSemantics: true,
                   label: 'Propose a meetup plan',
                   child: InkWell(
                     borderRadius: BorderRadius.circular(100),
@@ -1373,21 +1326,21 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                           color: palette.brandSoft,
                           borderRadius: BorderRadius.circular(100),
                         ),
-                        child: const Row(
+                        child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Icon(
                               Icons.calendar_today_rounded,
                               size: 15,
-                              color: AppColors.brand,
+                              color: palette.brandOnSurface,
                             ),
-                            SizedBox(width: 5),
+                            const SizedBox(width: 5),
                             Text(
                               'Plan',
                               style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w700,
-                                color: AppColors.brand,
+                                color: palette.brandOnSurface,
                               ),
                             ),
                           ],
@@ -1464,6 +1417,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             ),
           ),
         ],
+      );
+        },
       ),
     );
   }
@@ -1516,30 +1471,34 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             ...prompts.map(
               (p) => Padding(
                 padding: const EdgeInsets.only(bottom: 8),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(100),
-                  onTap: () => _sendText(p),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 48),
-                    child: Container(
-                      alignment: Alignment.center,
-                      width: null,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 11,
-                      ),
-                      decoration: BoxDecoration(
-                        color: palette.card,
-                        borderRadius: BorderRadius.circular(100),
-                        border: Border.all(color: palette.hairline),
-                      ),
-                      child: Text(
-                        p,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w500,
-                          color: palette.textPrimary,
+                child: Semantics(
+                  button: true,
+                  label: p,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(100),
+                    onTap: () => _sendText(p),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      child: Container(
+                        alignment: Alignment.center,
+                        width: null,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 11,
+                        ),
+                        decoration: BoxDecoration(
+                          color: palette.card,
+                          borderRadius: BorderRadius.circular(100),
+                          border: Border.all(color: palette.hairline),
+                        ),
+                        child: Text(
+                          p,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w500,
+                            color: palette.textPrimary,
+                          ),
                         ),
                       ),
                     ),
@@ -1557,8 +1516,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     ChatMessage msg,
     String myId,
     bool isGroup,
-    AppPalette palette,
-  ) {
+    AppPalette palette, {
+    bool hasPinnedPlanHeader = false,
+  }) {
     if (msg.messageType == 'system') {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
@@ -1633,11 +1593,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                         children: [
                           Text(
                             plan.hobby.toUpperCase(),
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 10.5,
                               fontWeight: FontWeight.w800,
                               letterSpacing: 0.6,
-                              color: AppColors.brand,
+                              color: palette.brandOnSurface,
                             ),
                           ),
                           const SizedBox(height: 2),
@@ -1652,21 +1612,24 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                         ],
                       ),
                     ),
-                    Semantics(
-                      button: true,
-                      label: 'Share Game Pass for ${plan.title}',
-                      child: IconButton(
-                        tooltip: 'Share Game Pass',
-                        constraints:
-                            const BoxConstraints(minWidth: 48, minHeight: 48),
-                        onPressed: () => _openShareGamePassSheet(msg),
-                        icon: const Icon(
-                          Icons.ios_share_rounded,
-                          size: 20,
-                          color: AppColors.brand,
+                    if (_conv?.isPublic != false)
+                      Semantics(
+                        button: true,
+                        label: 'Share Game Pass for ${plan.title}',
+                        child: IconButton(
+                          tooltip: hasPinnedPlanHeader
+                              ? 'Share Game Pass Card'
+                              : 'Share Game Pass',
+                          constraints:
+                              const BoxConstraints(minWidth: 48, minHeight: 48),
+                          onPressed: () => _openShareGamePassSheet(msg),
+                          icon: Icon(
+                            Icons.share_rounded,
+                            size: 20,
+                            color: palette.brandOnSurface,
+                          ),
                         ),
                       ),
-                    ),
                   ],
                 ),
                 const SizedBox(height: 10),
@@ -1727,7 +1690,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                         fontSize: 12.8,
                         fontWeight: FontWeight.w700,
                         color: isFull && !iAmGoing
-                            ? AppColors.brand
+                            ? palette.brandOnSurface
                             : palette.textSecondary,
                       ),
                     ),
@@ -1746,9 +1709,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                           ? palette.subtle
                                           : AppColors.brand,
                               foregroundColor: iAmGoing
-                                  ? AppColors.matchGreen
+                                  ? palette.emeraldOnSurface
                                   : onWaitlist
-                                      ? AppColors.indigo
+                                      ? palette.indigoOnSurface
                                       : isFull
                                           ? palette.textPrimary
                                           : Colors.white,
@@ -1790,49 +1753,53 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 // Post-Game 'GG' Show-Up Vouch Prompt for Confirmed Participants (`3.2`)
                 if (iAmGoing && plan.rsvpUserIds.length >= 2) ...[
                   const SizedBox(height: 10),
-                  InkWell(
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: () => _openVouchAttendanceSheet(msg),
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: 48),
-                      child: Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 10,
-                        ),
-                        decoration: BoxDecoration(
-                          color: palette.emeraldSoft,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(
-                              Icons.verified_rounded,
-                              size: 16,
-                              color: AppColors.matchGreen,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                alreadyVouched
-                                    ? 'GG Show-Up Vouch recorded (${plan.vouchedUserIds.length} verified)'
-                                    : (plan.isVouchReady
-                                        ? 'Did this game happen? Tap to award +1 Show-Up GG!'
-                                        : 'Played already? Award +1 Show-Up GG'),
-                                style: const TextStyle(
-                                  fontSize: 12.2,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.matchGreen,
+                  Semantics(
+                    button: true,
+                    label: 'Award Show-Up GG for ${plan.title}',
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () => _openVouchAttendanceSheet(msg),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 48),
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: palette.emeraldSoft,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.verified_rounded,
+                                size: 16,
+                                color: palette.emeraldOnSurface,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  alreadyVouched
+                                      ? 'GG Show-Up Vouch recorded (${plan.vouchedUserIds.length} verified)'
+                                      : (plan.isVouchReady
+                                          ? 'Did this game happen? Tap to award +1 Show-Up GG!'
+                                          : 'Played already? Award +1 Show-Up GG'),
+                                  style: TextStyle(
+                                    fontSize: 12.2,
+                                    fontWeight: FontWeight.w700,
+                                    color: palette.emeraldOnSurface,
+                                  ),
                                 ),
                               ),
-                            ),
-                            const Icon(
-                              Icons.chevron_right_rounded,
-                              size: 18,
-                              color: AppColors.matchGreen,
-                            ),
-                          ],
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                size: 18,
+                                color: palette.emeraldOnSurface,
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -1853,36 +1820,44 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         children: [
           if (isGroup && !isMine)
             Semantics(
+              container: true,
               button: true,
+              excludeSemantics: true,
               label: '${msg.senderName} safety options',
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: () => _openMessageModerationSheet(msg, myId),
-                child: Padding(
-                  padding: const EdgeInsets.only(
-                    left: 10,
-                    bottom: 3,
-                    top: 2,
-                    right: 10,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        msg.senderName,
-                        style: TextStyle(
-                          fontSize: 11.8,
-                          fontWeight: FontWeight.w700,
-                          color: palette.textSecondary,
+                child: ConstrainedBox(
+                  constraints:
+                      const BoxConstraints(minWidth: 48, minHeight: 48),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            msg.senderName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11.8,
+                              fontWeight: FontWeight.w700,
+                              color: palette.textSecondary,
+                            ),
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 4),
-                      Icon(
-                        Icons.more_horiz_rounded,
-                        size: 14,
-                        color: palette.textTertiary,
-                      ),
-                    ],
+                        const SizedBox(width: 4),
+                        Icon(
+                          Icons.more_horiz_rounded,
+                          size: 14,
+                          color: palette.textTertiary,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -1933,6 +1908,279 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _ProposePlanSheet extends StatefulWidget {
+  final String conversationId;
+  final bool isGroup;
+  final String defaultHobby;
+  final String defaultVenue;
+  final ValueChanged<ChatMessage> onCreated;
+
+  const _ProposePlanSheet({
+    required this.conversationId,
+    required this.isGroup,
+    required this.defaultHobby,
+    required this.defaultVenue,
+    required this.onCreated,
+  });
+
+  @override
+  State<_ProposePlanSheet> createState() => _ProposePlanSheetState();
+}
+
+class _ProposePlanSheetState extends State<_ProposePlanSheet> {
+  late final TextEditingController _hobbyCtrl;
+  late final TextEditingController _titleCtrl;
+  late final TextEditingController _whereCtrl;
+  final TextEditingController _customSpotsCtrl =
+      TextEditingController(text: '8');
+  DateTime _selectedDateTime = StructuredSchedulePicker.defaultEveningSlot();
+  late int _selectedPreset;
+  bool _submitting = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _hobbyCtrl = TextEditingController(text: widget.defaultHobby);
+    _titleCtrl =
+        TextEditingController(text: 'Evening ${widget.defaultHobby} Session');
+    _whereCtrl = TextEditingController(text: widget.defaultVenue);
+    _selectedPreset = widget.isGroup ? 4 : 2;
+  }
+
+  @override
+  void dispose() {
+    _hobbyCtrl.dispose();
+    _titleCtrl.dispose();
+    _whereCtrl.dispose();
+    _customSpotsCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_submitting) return;
+    if (_titleCtrl.text.trim().length < 2) {
+      setState(() => _error = 'Please enter a session title.');
+      return;
+    }
+    int? maxSpots;
+    if (!widget.isGroup) {
+      maxSpots = 2;
+    } else if (_selectedPreset > 0) {
+      maxSpots = _selectedPreset;
+    } else if (_selectedPreset == -1) {
+      final parsed = int.tryParse(_customSpotsCtrl.text.trim());
+      if (parsed == null || parsed < 2) {
+        setState(() => _error = 'Enter at least 2 player spots.');
+        return;
+      }
+      maxSpots = parsed.clamp(2, 200);
+    }
+
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    final provider = context.read<AppProvider>();
+    try {
+      final startsAtIso = _selectedDateTime.toUtc().toIso8601String();
+      final whenLabel = StructuredScheduleHelper.formatRelative(
+        startsAtIso: startsAtIso,
+        includeVenue: false,
+      );
+      final created = await provider.api.sendPlanMessage(
+        conversationId: widget.conversationId,
+        hobby: provider.catalog.normalizeHobby(
+          _hobbyCtrl.text.trim().isEmpty ? 'Hangout' : _hobbyCtrl.text.trim(),
+        ),
+        title: _titleCtrl.text.trim(),
+        whenText: whenLabel,
+        startsAt: startsAtIso,
+        locationText:
+            _whereCtrl.text.trim().isEmpty ? 'TBD' : _whereCtrl.text.trim(),
+        maxSpots: maxSpots,
+      );
+      if (!mounted) return;
+      Navigator.pop(context);
+      widget.onCreated(created);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _submitting = false;
+          _error = e.toString();
+        });
+      }
+    }
+  }
+
+  Widget _spotChip(String label, int value, AppPalette palette) {
+    final active = _selectedPreset == value;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+      child: ChoiceChip(
+        label: Text(label),
+        selected: active,
+        showCheckmark: false,
+        selectedColor: AppColors.brand,
+        backgroundColor: palette.subtle,
+        side: BorderSide.none,
+        labelStyle: TextStyle(
+          fontSize: 12.8,
+          fontWeight: FontWeight.w700,
+          color: active ? Colors.white : palette.textPrimary,
+        ),
+        onSelected: (_) => setState(() => _selectedPreset = value),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          14,
+          20,
+          MediaQuery.viewInsetsOf(context).bottom + 24,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: palette.border,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Propose a Meetup',
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.4,
+                color: palette.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              widget.isGroup
+                  ? 'Creates an atomic court-capped Game Pass you can share anywhere!'
+                  : 'Shares a 2-player session invite card in chat.',
+              style: TextStyle(
+                fontSize: 13.5,
+                color: palette.textSecondary,
+              ),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                _error!,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: palette.dangerOnSurface,
+                ),
+              ),
+            ],
+            const SizedBox(height: 14),
+            TextField(
+              controller: _hobbyCtrl,
+              maxLength: 50,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                hintText: 'Sport or activity',
+                counterText: '',
+                prefixIcon: Icon(Icons.sports_tennis_rounded),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _titleCtrl,
+              maxLength: 100,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                hintText: 'Session title',
+                counterText: '',
+                prefixIcon: Icon(Icons.event_note_rounded),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _whereCtrl,
+              maxLength: 120,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                hintText: 'Venue / Court / Park',
+                counterText: '',
+                prefixIcon: Icon(Icons.place_outlined),
+              ),
+            ),
+            const SizedBox(height: 16),
+            StructuredSchedulePicker(
+              selectedDateTime: _selectedDateTime,
+              onDateTimeChanged: (dt) => setState(() => _selectedDateTime = dt),
+            ),
+            if (widget.isGroup) ...[
+              const SizedBox(height: 16),
+              Text(
+                'Player Spots',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: palette.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  _spotChip('4 · Doubles', 4, palette),
+                  _spotChip('6 Spots', 6, palette),
+                  _spotChip('10 · 5v5', 10, palette),
+                  _spotChip('14 · 7v7', 14, palette),
+                  _spotChip('Custom', -1, palette),
+                  _spotChip('Open', 0, palette),
+                ],
+              ),
+              if (_selectedPreset == -1) ...[
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _customSpotsCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    hintText: 'Max spots (e.g. 8)',
+                    prefixIcon: Icon(Icons.people_outline_rounded),
+                  ),
+                ),
+              ],
+            ],
+            const SizedBox(height: 18),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: _submitting ? null : _submit,
+                icon: const Icon(Icons.calendar_today_rounded, size: 17),
+                label: Text(
+                  _submitting ? 'Sharing...' : 'Drop Meetup Game Pass',
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

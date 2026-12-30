@@ -1,11 +1,11 @@
 {
-    "name": "afterphive",
-    "short_name": "afterphive",
+    "name": "AfterPhive",
+    "short_name": "AfterPhive",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#FAF9F6",
+    "theme_color": "#F2542D",
+    "description": "Meet people who do what you love after 5 PM — 100% free local sports, walks & hobby squads.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

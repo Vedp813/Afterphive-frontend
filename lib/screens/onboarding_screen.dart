@@ -130,6 +130,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         'name': _nameCtrl.text.trim().isEmpty
             ? 'Member'
             : _nameCtrl.text.trim(),
+        'city': _selectedCity,
         'bio': _bioCtrl.text.trim(),
         'photos': _photos,
         'skill_level': _skillLevel,
@@ -200,108 +201,159 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
     final bool canProceedHobbies =
         _selectedHobbies.isNotEmpty && !provider.busy;
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
 
-    return Scaffold(
-      backgroundColor: palette.card,
-      appBar: AppBar(
+    return PopScope(
+      canPop: !(_isFullOnboarding && _step == 1),
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _isFullOnboarding && _step == 1) {
+          setState(() => _step = 0);
+        }
+      },
+      child: Scaffold(
         backgroundColor: palette.card,
-        title: Text(
-          appBarTitle,
-          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-        ),
-        actions: [
-          if (_isFullOnboarding && _step == 1)
-            TextButton(
-              style: TextButton.styleFrom(
-                minimumSize: const Size(64, 48),
+        appBar: AppBar(
+          backgroundColor: palette.card,
+          title: Text(
+            appBarTitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+          ),
+          actions: [
+            if (_isFullOnboarding && _step == 0)
+              TextButton(
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(64, 48),
+                ),
+                onPressed: provider.busy ? null : provider.logout,
+                child: Text(
+                  'Sign Out',
+                  style: TextStyle(color: palette.textSecondary),
+                ),
               ),
-              onPressed: () => setState(() => _step = 0),
-              child: const Text('Back'),
-            ),
-        ],
-      ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            if (_isFullOnboarding)
-              LinearProgressIndicator(
-                value: _step == 0 ? 0.5 : 1.0,
-                minHeight: 3,
-                backgroundColor: palette.subtle,
-                valueColor:
-                    const AlwaysStoppedAnimation<Color>(AppColors.brand),
-              )
-            else
-              Container(height: 1, color: palette.hairline),
-
-            Expanded(
-              child: (_isInterestsOnly || (_isFullOnboarding && _step == 0))
-                  ? _buildStepOneHobbies(catalog, customHobbies, palette)
-                  : _buildStepTwoVibe(
-                      catalog,
-                      palette,
-                      showCityField: _isFullOnboarding,
-                    ),
-            ),
-
-            // Bottom Action Bar
-            Container(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-              decoration: BoxDecoration(
-                color: palette.card,
-                border: Border(top: BorderSide(color: palette.hairline)),
+            if (_isFullOnboarding && _step == 1)
+              TextButton(
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(64, 48),
+                ),
+                onPressed: () => setState(() => _step = 0),
+                child: const Text('Back'),
               ),
-              child: _isProfileOnly
-                  ? SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton(
-                        onPressed: provider.busy ? null : _saveProfileOnly,
-                        child: Text(
-                          provider.busy ? 'Saving...' : 'Save Profile',
-                        ),
-                      ),
-                    )
-                  : Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            (_isFullOnboarding && _step == 1)
-                                ? 'Step 2 of 2 · Matching in ${_selectedCity.split('·').first.trim()}'
-                                : '${_selectedHobbies.length} selected',
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w600,
-                              color: palette.textSecondary,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        ElevatedButton(
-                          onPressed: !canProceedHobbies
-                              ? null
-                              : () {
-                                  if (_isInterestsOnly) {
-                                    _saveInterestsOnly();
-                                    return;
-                                  }
-                                  if (_step == 0) {
-                                    setState(() => _step = 1);
-                                  } else {
-                                    _finishFullOnboarding();
-                                  }
-                                },
-                          child: Text(
-                            _isInterestsOnly
-                                ? 'Save Interests'
-                                : (_step == 0 ? 'Continue' : 'Start Exploring'),
-                          ),
-                        ),
-                      ],
-                    ),
-            ),
           ],
+        ),
+        body: SafeArea(
+          child: Column(
+            children: [
+              if (_isFullOnboarding)
+                LinearProgressIndicator(
+                  value: _step == 0 ? 0.5 : 1.0,
+                  minHeight: 3,
+                  backgroundColor: palette.subtle,
+                  valueColor:
+                      const AlwaysStoppedAnimation<Color>(AppColors.brand),
+                )
+              else
+                Container(height: 1, color: palette.hairline),
+
+              Expanded(
+                child: (_isInterestsOnly || (_isFullOnboarding && _step == 0))
+                    ? _buildStepOneHobbies(catalog, customHobbies, palette)
+                    : _buildStepTwoVibe(
+                        catalog,
+                        palette,
+                        showCityField: _isFullOnboarding || _isProfileOnly,
+                      ),
+              ),
+
+              // Bottom Action Bar (1.0x–2.0x font-scale & 320px width proof)
+              Container(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+                decoration: BoxDecoration(
+                  color: palette.card,
+                  border: Border(top: BorderSide(color: palette.hairline)),
+                ),
+                child: _isProfileOnly
+                    ? SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton(
+                          onPressed: provider.busy ? null : _saveProfileOnly,
+                          child: Text(
+                            provider.busy ? 'Saving...' : 'Save Profile',
+                          ),
+                        ),
+                      )
+                    : LayoutBuilder(
+                        builder: (context, constraints) {
+                          final statusLabel = (_isFullOnboarding && _step == 1)
+                              ? 'Step 2 of 2 · Matching in ${_selectedCity.split('·').first.trim()}'
+                              : '${_selectedHobbies.length} selected';
+                          final ctaBtn = ElevatedButton(
+                            onPressed: !canProceedHobbies
+                                ? null
+                                : () {
+                                    if (_isInterestsOnly) {
+                                      _saveInterestsOnly();
+                                      return;
+                                    }
+                                    if (_step == 0) {
+                                      setState(() => _step = 1);
+                                    } else {
+                                      _finishFullOnboarding();
+                                    }
+                                  },
+                            child: Text(
+                              _isInterestsOnly
+                                  ? 'Save Interests'
+                                  : (_step == 0 ? 'Continue' : 'Start Exploring'),
+                              textAlign: TextAlign.center,
+                            ),
+                          );
+
+                          if (textScale > 1.25 || constraints.maxWidth < 340) {
+                            return Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Text(
+                                  statusLabel,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: palette.textSecondary,
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                ctaBtn,
+                              ],
+                            );
+                          }
+
+                          return Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  statusLabel,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: palette.textSecondary,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              ctaBtn,
+                            ],
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -312,7 +364,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     List<String> customHobbies,
     AppPalette palette,
   ) {
-    final typedLen = _customHobbyCtrl.text.trim().length;
+    final rawLen = _customHobbyCtrl.text.length;
+    final hasNonEmptyCustom = _customHobbyCtrl.text.trim().isNotEmpty;
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
       children: [
@@ -336,30 +390,44 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         ),
         const SizedBox(height: 18),
 
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: TextField(
-                controller: _customHobbyCtrl,
-                maxLength: HobbyCatalog.maxCustomHobbyLength,
-                textCapitalization: TextCapitalization.words,
-                onChanged: (_) => setState(() {}),
-                onSubmitted: (_) => _addCustomHobby(catalog),
-                decoration: InputDecoration(
-                  hintText: 'Add custom activity (e.g. Frisbee)...',
-                  prefixIcon: const Icon(Icons.add_rounded),
-                  counterText:
-                      '$typedLen / ${HobbyCatalog.maxCustomHobbyLength}',
-                ),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final customField = TextField(
+              controller: _customHobbyCtrl,
+              maxLength: HobbyCatalog.maxCustomHobbyLength,
+              textCapitalization: TextCapitalization.words,
+              onChanged: (_) => setState(() {}),
+              onSubmitted: (_) => _addCustomHobby(catalog),
+              decoration: InputDecoration(
+                hintText: 'Add custom activity (e.g. Frisbee)...',
+                prefixIcon: const Icon(Icons.add_rounded),
+                counterText: '$rawLen / ${HobbyCatalog.maxCustomHobbyLength}',
               ),
-            ),
-            const SizedBox(width: 10),
-            OutlinedButton(
-              onPressed: typedLen == 0 ? null : () => _addCustomHobby(catalog),
+            );
+            final addBtn = OutlinedButton(
+              onPressed:
+                  !hasNonEmptyCustom ? null : () => _addCustomHobby(catalog),
               child: const Text('Add'),
-            ),
-          ],
+            );
+            if (textScale > 1.35 || constraints.maxWidth < 340) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  customField,
+                  const SizedBox(height: 8),
+                  addBtn,
+                ],
+              );
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: customField),
+                const SizedBox(width: 10),
+                addBtn,
+              ],
+            );
+          },
         ),
 
         if (customHobbies.isNotEmpty) ...[
@@ -558,6 +626,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           const SizedBox(height: 6),
           Semantics(
             button: true,
+            excludeSemantics: true,
             label: 'Match location $_selectedCity. Tap to browse cities',
             child: InkWell(
               borderRadius: BorderRadius.circular(14),
@@ -597,12 +666,12 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                           ),
                         ),
                       ),
-                      const Text(
+                      Text(
                         'Browse',
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w700,
-                          color: AppColors.brand,
+                          color: palette.brandOnSurface,
                         ),
                       ),
                     ],
@@ -701,7 +770,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 labelStyle: TextStyle(
                   fontSize: 13,
                   fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                  color: active ? AppColors.brand : palette.textPrimary,
+                  color: active ? palette.brandOnSurface : palette.textPrimary,
                 ),
                 onSelected: (val) {
                   setState(() {

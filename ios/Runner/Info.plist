@@ -37,8 +37,13 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>com.googleusercontent.apps.585524272623-jpn4a5qkq21govb5js68icojun46u4s7</string>
+				<string>afterphive</string>
 			</array>
 		</dict>
+	</array>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
 	</array>
 	<key>GIDClientID</key>
 	<string>585524272623-jpn4a5qkq21govb5js68icojun46u4s7.apps.googleusercontent.com</string>

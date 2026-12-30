@@ -87,6 +87,8 @@ class _GuestUpgradeSheetState extends State<_GuestUpgradeSheet> {
     }
   }
 
+  static final RegExp _emailRegex = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+
   Future<void> _handleEmail() async {
     final name = _nameCtrl.text.trim();
     final email = _emailCtrl.text.trim();
@@ -96,7 +98,7 @@ class _GuestUpgradeSheetState extends State<_GuestUpgradeSheet> {
       setState(() => _error = 'Please enter your name.');
       return;
     }
-    if (email.isEmpty || !email.contains('@')) {
+    if (!_emailRegex.hasMatch(email)) {
       setState(() => _error = 'Enter a valid email address.');
       return;
     }
@@ -140,7 +142,6 @@ class _GuestUpgradeSheetState extends State<_GuestUpgradeSheet> {
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
-    final bottomSafe = MediaQuery.paddingOf(context).bottom;
 
     return SafeArea(
       child: SingleChildScrollView(
@@ -148,7 +149,7 @@ class _GuestUpgradeSheetState extends State<_GuestUpgradeSheet> {
           22,
           14,
           22,
-          bottomInset + bottomSafe + 24,
+          bottomInset + 24,
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -203,16 +204,16 @@ class _GuestUpgradeSheetState extends State<_GuestUpgradeSheet> {
                 width: double.infinity,
                 padding: const EdgeInsets.all(11),
                 decoration: BoxDecoration(
-                  color: AppColors.danger.withValues(alpha: 0.12),
+                  color: palette.dangerSoft,
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Text(
                   _error!,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.danger,
+                    color: palette.dangerOnSurface,
                   ),
                 ),
               ),
